@@ -1,0 +1,16 @@
+{
+  "name": "chess-shashka-online",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "test": "npm --workspace=@cso/game-core test",
+    "build": "npm --workspace=@cso/game-core run build && npm --workspace=@cso/i18n run build && npm --workspace=@cso/server run build && npm --workspace=@cso/web run build",
+    "dev:server": "npm --workspace=@cso/server run dev",
+    "dev:web": "npm --workspace=@cso/web run dev"
+  }
+}

@@ -1,0 +1,308 @@
+{
+  ".claude/settings.json": {
+    "mtime": 1797276163.4057047,
+    "seen": 1797278000.733927,
+    "ast_hash": "e00cf4cd4229f7f7a8330d486d1b1e4f",
+    "semantic_hash": ""
+  },
+  "apps/android/app/build.gradle.kts": {
+    "mtime": 1797279247.239188,
+    "seen": 1797279267.117675,
+    "ast_hash": "9110438c6b03c507c19f26b9529dad43",
+    "semantic_hash": ""
+  },
+  "apps/android/app/src/main/java/com/cso/chessshashka/MainActivity.kt": {
+    "mtime": 1797281937.5712726,
+    "seen": 1797282236.3962622,
+    "ast_hash": "72609ca7df1fa4dacaa3da4f1d8c5879",
+    "semantic_hash": ""
+  },
+  "apps/android/app/src/main/java/com/cso/chessshashka/engine/ChessEngine.kt": {
+    "mtime": 1797277807.1030369,
+    "seen": 1797278000.7339377,
+    "ast_hash": "153130a54880db4d076aadb06ce0a5d6",
+    "semantic_hash": ""
+  },
+  "apps/android/app/src/main/java/com/cso/chessshashka/engine/ShashkaEngine.kt": {
+    "mtime": 1797277807.094037,
+    "seen": 1797278000.7339387,
+    "ast_hash": "fc232a91816deadd7c010dea0a6795c7",
+    "semantic_hash": ""
+  },
+  "apps/android/app/src/main/java/com/cso/chessshashka/i18n/Strings.kt": {
+    "mtime": 1797282511.2374768,
+    "seen": 1797282602.8468723,
+    "ast_hash": "99acea5d795c7cf343ec3713f9a60203",
+    "semantic_hash": ""
+  },
+  "apps/android/app/src/main/java/com/cso/chessshashka/net/OnlineClient.kt": {
+    "mtime": 1797281870.7612484,
+    "seen": 1797282236.3962696,
+    "ast_hash": "6121ee5c1562cdbccfc5e87a973a6d22",
+    "semantic_hash": ""
+  },
+  "apps/android/app/src/main/java/com/cso/chessshashka/ui/MainScreen.kt": {
+    "mtime": 1797282511.271477,
+    "seen": 1797282602.8468788,
+    "ast_hash": "769b84de86ce698c96c1eb0d1b0d552a",
+    "semantic_hash": ""
+  },
+  "apps/android/app/src/main/java/com/cso/chessshashka/ui/MarbleBoard.kt": {
+    "mtime": 1797282447.8634548,
+    "seen": 1797282602.8468819,
+    "ast_hash": "934be4eb0c1d94560bf697dd52bedf19",
+    "semantic_hash": ""
+  },
+  "apps/android/build.gradle.kts": {
+    "mtime": 1797277751.2009735,
+    "seen": 1797278000.7339435,
+    "ast_hash": "6c0266f785aedda96b186d9ec4e1a34a",
+    "semantic_hash": ""
+  },
+  "apps/android/settings.gradle.kts": {
+    "mtime": 1797277751.1929734,
+    "seen": 1797278000.7339444,
+    "ast_hash": "dd986c32f88857524672fc0644916257",
+    "semantic_hash": ""
+  },
+  "apps/server/package.json": {
+    "mtime": 1797277624.6158297,
+    "seen": 1797278000.7339456,
+    "ast_hash": "56951872016dcdf30d73df856a0a158f",
+    "semantic_hash": ""
+  },
+  "apps/server/src/auth.ts": {
+    "mtime": 1797277578.8687458,
+    "seen": 1797278000.7339466,
+    "ast_hash": "c68520edb840fecef965b050b9519759",
+    "semantic_hash": ""
+  },
+  "apps/server/src/index.ts": {
+    "mtime": 1797277608.978812,
+    "seen": 1797278000.7339473,
+    "ast_hash": "3bb821168294e79fadcf7afe8aa27985",
+    "semantic_hash": ""
+  },
+  "apps/server/src/rooms.ts": {
+    "mtime": 1797277608.954812,
+    "seen": 1797278000.7339485,
+    "ast_hash": "b8c9b92cbfbeac8d0da97fdfb9e44370",
+    "semantic_hash": ""
+  },
+  "apps/server/src/store.ts": {
+    "mtime": 1797277578.8597457,
+    "seen": 1797278000.7339492,
+    "ast_hash": "4bb7589b413f331bb27b0816bd735f08",
+    "semantic_hash": ""
+  },
+  "apps/server/tsconfig.json": {
+    "mtime": 1797277559.8716853,
+    "seen": 1797278000.73395,
+    "ast_hash": "9ba8099724ff63ac9f79c0609f551f6c",
+    "semantic_hash": ""
+  },
+  "apps/web/next-env.d.ts": {
+    "mtime": 1797277747.3024926,
+    "seen": 1797278000.733951,
+    "ast_hash": "ba64ff7d54714a8f64db89b1003207d8",
+    "semantic_hash": ""
+  },
+  "apps/web/next.config.ts": {
+    "mtime": 1797277642.2358499,
+    "seen": 1797278000.7339518,
+    "ast_hash": "9d91ec2a402939f25bbc397e211d668b",
+    "semantic_hash": ""
+  },
+  "apps/web/package.json": {
+    "mtime": 1797277642.2288496,
+    "seen": 1797278000.7339525,
+    "ast_hash": "766222cb02b127c4a64208f4a5381f1a",
+    "semantic_hash": ""
+  },
+  "apps/web/postcss.config.mjs": {
+    "mtime": 1797277642.2508497,
+    "seen": 1797278000.7339535,
+    "ast_hash": "4f152e2e56132173e7fb5b06b96cbec0",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/layout.tsx": {
+    "mtime": 1797277719.6069376,
+    "seen": 1797278000.7339547,
+    "ast_hash": "ee3a2fdd6b7613b8c195223945cce1ae",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/page.tsx": {
+    "mtime": 1797277719.6139376,
+    "seen": 1797278000.7339556,
+    "ast_hash": "899ebe1b9b4b648d1dd83e9f562b0148",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/play/[code]/page.tsx": {
+    "mtime": 1797277719.6249375,
+    "seen": 1797278000.7339563,
+    "ast_hash": "64b79e8171fb9b6c8f7079802b127d44",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/BoardView.tsx": {
+    "mtime": 1797281966.5732832,
+    "seen": 1797282236.3962908,
+    "ast_hash": "86d01c6e4d6e0f4e682c4d0de5acf0de",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/GameWorkspace.tsx": {
+    "mtime": 1797282019.7603023,
+    "seen": 1797282236.3962917,
+    "ast_hash": "b14c2c9d63810a3b1895973d42a00d6c",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/Pieces.tsx": {
+    "mtime": 1797277662.8828733,
+    "seen": 1797278000.733959,
+    "ast_hash": "9500adb893e828f05e0c64d5cb96ec01",
+    "semantic_hash": ""
+  },
+  "apps/web/src/lib/sound.ts": {
+    "mtime": 1797277662.8918731,
+    "seen": 1797278000.7339597,
+    "ast_hash": "2929f72c5969bcb8e5e3656b3e519ebb",
+    "semantic_hash": ""
+  },
+  "apps/web/tsconfig.json": {
+    "mtime": 1797277642.2438498,
+    "seen": 1797278000.7339606,
+    "ast_hash": "bb885b0d42d0beeb5889269270182a58",
+    "semantic_hash": ""
+  },
+  "deploy/docker-compose.yml": {
+    "mtime": 1797279242.9152422,
+    "seen": 1797279267.1177073,
+    "ast_hash": "6c7c1a0b1840c2ec1679c2d424e7feac",
+    "semantic_hash": ""
+  },
+  "package.json": {
+    "mtime": 1797277459.7353654,
+    "seen": 1797278000.7339625,
+    "ast_hash": "ceb346d15ed64a5998a47dfb0b85be45",
+    "semantic_hash": ""
+  },
+  "packages/game-core/package.json": {
+    "mtime": 1797277547.922647,
+    "seen": 1797278000.7339633,
+    "ast_hash": "09f8b48197fd5477fb4e1a33d1a4d732",
+    "semantic_hash": ""
+  },
+  "packages/game-core/src/__tests__/game-core.test.ts": {
+    "mtime": 1797277547.929647,
+    "seen": 1797278000.7339642,
+    "ast_hash": "a9e97d620ed93d8981516dcdf9db603f",
+    "semantic_hash": ""
+  },
+  "packages/game-core/src/chess.ts": {
+    "mtime": 1797277505.6325119,
+    "seen": 1797278000.7339652,
+    "ast_hash": "0dd3a5970f806502ff7daec9f127c316",
+    "semantic_hash": ""
+  },
+  "packages/game-core/src/index.ts": {
+    "mtime": 1797277505.639512,
+    "seen": 1797278000.7339659,
+    "ast_hash": "15f9bc98324488ffe119daa646d4ec9c",
+    "semantic_hash": ""
+  },
+  "packages/game-core/src/shashka.ts": {
+    "mtime": 1797277490.4054635,
+    "seen": 1797278000.7339666,
+    "ast_hash": "73269f884def6b9ca3d67867b2291c8f",
+    "semantic_hash": ""
+  },
+  "packages/game-core/src/shashkaBot.ts": {
+    "mtime": 1797277505.6195118,
+    "seen": 1797278000.7339675,
+    "ast_hash": "7741417fb7b845cf2a23f76216af496f",
+    "semantic_hash": ""
+  },
+  "packages/game-core/src/types.ts": {
+    "mtime": 1797277467.5483904,
+    "seen": 1797278000.7339687,
+    "ast_hash": "cdffc8110fe224c84525dca70e43251a",
+    "semantic_hash": ""
+  },
+  "packages/game-core/tsconfig.json": {
+    "mtime": 1797277467.5443904,
+    "seen": 1797278000.7339697,
+    "ast_hash": "9ba8099724ff63ac9f79c0609f551f6c",
+    "semantic_hash": ""
+  },
+  "packages/i18n/package.json": {
+    "mtime": 1797277533.0195994,
+    "seen": 1797278000.7339704,
+    "ast_hash": "9d31fe478c33d69cc9895e8fb68c8bfa",
+    "semantic_hash": ""
+  },
+  "packages/i18n/src/index.ts": {
+    "mtime": 1797277533.0645995,
+    "seen": 1797278000.7339714,
+    "ast_hash": "b77e59feb8d19496e01f82a7c155c763",
+    "semantic_hash": ""
+  },
+  "packages/i18n/src/locales/en.json": {
+    "mtime": 1797281128.9353821,
+    "seen": 1797281283.3057406,
+    "ast_hash": "94901a14e65eff4d04305df24651dfbc",
+    "semantic_hash": ""
+  },
+  "packages/i18n/src/locales/ru.json": {
+    "mtime": 1797281128.9869592,
+    "seen": 1797281283.3057423,
+    "ast_hash": "05a33805d705c35f792a79d5fea8d9d2",
+    "semantic_hash": ""
+  },
+  "packages/i18n/src/locales/uz-Cyrl.json": {
+    "mtime": 1797281128.9719594,
+    "seen": 1797281283.3057442,
+    "ast_hash": "32f93c7e70626aef076150baccdea057",
+    "semantic_hash": ""
+  },
+  "packages/i18n/src/locales/uz-Latn.json": {
+    "mtime": 1797281128.9559593,
+    "seen": 1797281283.3057458,
+    "ast_hash": "f6ea4fd1472b4b838fedbd98e5f5747d",
+    "semantic_hash": ""
+  },
+  "packages/i18n/tsconfig.json": {
+    "mtime": 1797277533.0275993,
+    "seen": 1797278000.7339761,
+    "ast_hash": "ab3c15f890bcb8d4b5f63781bf00f19a",
+    "semantic_hash": ""
+  },
+  "tsconfig.base.json": {
+    "mtime": 1797277459.7423654,
+    "seen": 1797278000.733977,
+    "ast_hash": "b3c8ce8d6be3bdd1d258a4adbc27f658",
+    "semantic_hash": ""
+  },
+  "CLAUDE.md": {
+    "mtime": 1797276163.4054453,
+    "seen": 1797278000.7339778,
+    "ast_hash": "67d88e9d0760c3ba54c75dfd9551c1c5",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1797277893.6921353,
+    "seen": 1797278000.7339785,
+    "ast_hash": "c54a096da43e6f2e7702a50e6c1adab0",
+    "semantic_hash": ""
+  },
+  "deploy/proxy.mjs": {
+    "mtime": 1797279735.1603935,
+    "seen": 1797281283.3057146,
+    "ast_hash": "903d33d519f81984d9845f67c540dc7b",
+    "semantic_hash": ""
+  },
+  "package-lock.json": {
+    "mtime": 1797277739.7298203,
+    "seen": 1797278000.7339795,
+    "ast_hash": "bceb7a138bef993dde4cfc6144674ef8",
+    "semantic_hash": ""
+  }
+}

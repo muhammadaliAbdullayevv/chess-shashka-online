@@ -1,0 +1,761 @@
+import crypto from 'node:crypto';
+import { Server, Socket } from 'socket.io';
+import {
+  applyChessMove,
+  applyShashkaStep,
+  BotDifficulty,
+  ChessState,
+  chooseChessBotMove,
+  chooseShashkaBotTurn,
+  createChessState,
+  createShashkaState,
+  GameEndReason,
+  GameStatus,
+  GameType,
+  MoveRecord,
+  PlayerColor,
+  ShashkaState,
+  TIME_CONTROLS,
+  TimeControl
+} from '@cso/game-core';
+import { computeEloDelta, DataStore, newId } from './store.js';
+
+export type RoomMode = 'online' | 'friend' | 'bot';
+
+export interface RoomPlayer {
+  id: string;
+  username: string;
+  rating: number;
+  isGuest: boolean;
+  isBot: boolean;
+  socketId: string | null;
+}
+
+export interface GameRoom {
+  roomId: string;
+  code: string;
+  gameType: GameType;
+  mode: RoomMode;
+  ranked: boolean;
+  botDifficulty?: BotDifficulty;
+  timeControl: TimeControl;
+  white: RoomPlayer | null;
+  black: RoomPlayer | null;
+  whiteTimeMs: number;
+  blackTimeMs: number;
+  lastTickAt: number | null;
+  status: GameStatus;
+  endReason?: GameEndReason;
+  drawOfferBy: PlayerColor | null;
+  rematchVotes: PlayerColor[];
+  chess?: ChessState;
+  shashka?: ShashkaState;
+  finalized: boolean;
+}
+
+export interface RoomSnapshot {
+  roomId: string;
+  code: string;
+  gameType: GameType;
+  mode: RoomMode;
+  ranked: boolean;
+  botDifficulty?: BotDifficulty;
+  timeControl: TimeControl;
+  white: Omit<RoomPlayer, 'socketId'> & { connected: boolean } | null;
+  black: Omit<RoomPlayer, 'socketId'> & { connected: boolean } | null;
+  whiteTimeMs: number;
+  blackTimeMs: number;
+  status: GameStatus;
+  endReason?: GameEndReason;
+  turn: PlayerColor;
+  moves: MoveRecord[];
+  drawOfferBy: PlayerColor | null;
+  rematchVotes: PlayerColor[];
+  chess?: {
+    fen: string;
+    inCheck: boolean;
+  };
+  shashka?: {
+    board: ShashkaState['board'];
+    chainSquare: ShashkaState['chainSquare'];
+    pendingCaptures: ShashkaState['pendingCaptures'];
+  };
+}
+
+interface QueueEntry {
+  socketId: string;
+  userId: string;
+  username: string;
+  rating: number;
+  isGuest: boolean;
+  gameType: GameType;
+  timeControl: TimeControl;
+  ranked: boolean;
+}
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += chars[crypto.randomInt(0, chars.length)];
+  }
+  return out;
+}
+
+function getTimeControl(id?: string): TimeControl {
+  return TIME_CONTROLS.find((t) => t.id === id) ?? TIME_CONTROLS[1]; // default 3+2
+}
+
+export class RoomManager {
+  private io: Server;
+  private store: DataStore;
+  private roomsById = new Map<string, GameRoom>();
+  private roomsByCode = new Map<string, GameRoom>();
+  private queue: QueueEntry[] = [];
+  private timer: NodeJS.Timeout;
+
+  constructor(io: Server, store: DataStore) {
+    this.io = io;
+    this.store = store;
+    this.timer = setInterval(() => {
+      void this.tickClocks();
+    }, 500);
+  }
+
+  destroy() {
+    clearInterval(this.timer);
+  }
+
+  getRoomByCode(code: string): GameRoom | undefined {
+    return this.roomsByCode.get(code.toUpperCase());
+  }
+
+  private getCurrentTurn(room: GameRoom): PlayerColor {
+    if (room.gameType === 'chess') return room.chess!.turn;
+    return room.shashka!.turn;
+  }
+
+  private getMoves(room: GameRoom): MoveRecord[] {
+    if (room.gameType === 'chess') return room.chess!.moves;
+    return room.shashka!.moves;
+  }
+
+  private computeLiveClocks(room: GameRoom): { whiteTimeMs: number; blackTimeMs: number } {
+    let w = room.whiteTimeMs;
+    let b = room.blackTimeMs;
+    if (room.status === 'active' && room.lastTickAt !== null && this.getMoves(room).length > 0) {
+      const elapsed = Date.now() - room.lastTickAt;
+      if (this.getCurrentTurn(room) === 'w') w = Math.max(0, w - elapsed);
+      else b = Math.max(0, b - elapsed);
+    }
+    return { whiteTimeMs: w, blackTimeMs: b };
+  }
+
+  toSnapshot(room: GameRoom): RoomSnapshot {
+    const clocks = this.computeLiveClocks(room);
+    return {
+      roomId: room.roomId,
+      code: room.code,
+      gameType: room.gameType,
+      mode: room.mode,
+      ranked: room.ranked,
+      botDifficulty: room.botDifficulty,
+      timeControl: room.timeControl,
+      white: room.white
+        ? {
+            id: room.white.id,
+            username: room.white.username,
+            rating: room.white.rating,
+            isGuest: room.white.isGuest,
+            isBot: room.white.isBot,
+            connected: room.white.isBot || room.white.socketId !== null
+          }
+        : null,
+      black: room.black
+        ? {
+            id: room.black.id,
+            username: room.black.username,
+            rating: room.black.rating,
+            isGuest: room.black.isGuest,
+            isBot: room.black.isBot,
+            connected: room.black.isBot || room.black.socketId !== null
+          }
+        : null,
+      whiteTimeMs: clocks.whiteTimeMs,
+      blackTimeMs: clocks.blackTimeMs,
+      status: room.status,
+      endReason: room.endReason,
+      turn: this.getCurrentTurn(room),
+      moves: this.getMoves(room),
+      drawOfferBy: room.drawOfferBy,
+      rematchVotes: room.rematchVotes,
+      chess: room.chess
+        ? {
+            fen: room.chess.fen,
+            inCheck: room.chess.inCheck
+          }
+        : undefined,
+      shashka: room.shashka
+        ? {
+            board: room.shashka.board,
+            chainSquare: room.shashka.chainSquare,
+            pendingCaptures: room.shashka.pendingCaptures
+          }
+        : undefined
+    };
+  }
+
+  private broadcast(room: GameRoom) {
+    this.io.to(room.roomId).emit('room:state', this.toSnapshot(room));
+  }
+
+  private async tickClocks() {
+    const now = Date.now();
+    for (const room of this.roomsById.values()) {
+      if (room.status !== 'active' || room.mode === 'bot' || room.lastTickAt === null) continue;
+      if (this.getMoves(room).length === 0) continue;
+
+      const elapsed = now - room.lastTickAt;
+      const turn = this.getCurrentTurn(room);
+      const remaining = (turn === 'w' ? room.whiteTimeMs : room.blackTimeMs) - elapsed;
+
+      if (remaining <= 0) {
+        if (turn === 'w') {
+          room.whiteTimeMs = 0;
+          room.status = 'black_wins';
+        } else {
+          room.blackTimeMs = 0;
+          room.status = 'white_wins';
+        }
+        room.endReason = 'timeout';
+        room.lastTickAt = null;
+        await this.finalizeGame(room);
+        this.broadcast(room);
+      }
+    }
+  }
+
+  private async finalizeGame(room: GameRoom) {
+    if (room.finalized || room.status === 'active' || room.status === 'waiting') return;
+    room.finalized = true;
+
+    if (!room.white || !room.black || room.white.isBot || room.black.isBot) return;
+
+    await this.store.recordMatch({
+      id: room.roomId,
+      gameType: room.gameType,
+      ranked: room.ranked,
+      whiteId: room.white.id,
+      blackId: room.black.id,
+      status: room.status,
+      endReason: room.endReason,
+      createdAt: new Date().toISOString()
+    });
+
+    const whiteScore = room.status === 'white_wins' ? 1 : room.status === 'black_wins' ? 0 : 0.5;
+    const blackScore = 1 - whiteScore;
+
+    const wUser = await this.store.getUserById(room.white.id);
+    const bUser = await this.store.getUserById(room.black.id);
+
+    if (wUser) {
+      wUser.gamesPlayed += 1;
+      if (whiteScore === 1) wUser.wins += 1;
+    }
+    if (bUser) {
+      bUser.gamesPlayed += 1;
+      if (blackScore === 1) bUser.wins += 1;
+    }
+
+    if (room.ranked && wUser && bUser && !wUser.isGuest && !bUser.isGuest) {
+      if (room.gameType === 'chess') {
+        const deltaW = computeEloDelta(wUser.eloChess, bUser.eloChess, whiteScore);
+        const deltaB = computeEloDelta(bUser.eloChess, wUser.eloChess, blackScore);
+        wUser.eloChess = Math.max(100, wUser.eloChess + deltaW);
+        bUser.eloChess = Math.max(100, bUser.eloChess + deltaB);
+        room.white.rating = wUser.eloChess;
+        room.black.rating = bUser.eloChess;
+      } else {
+        const deltaW = computeEloDelta(wUser.eloShashka, bUser.eloShashka, whiteScore);
+        const deltaB = computeEloDelta(bUser.eloShashka, wUser.eloShashka, blackScore);
+        wUser.eloShashka = Math.max(100, wUser.eloShashka + deltaW);
+        bUser.eloShashka = Math.max(100, bUser.eloShashka + deltaB);
+        room.white.rating = wUser.eloShashka;
+        room.black.rating = bUser.eloShashka;
+      }
+    }
+
+    if (wUser) await this.store.updateUser(wUser);
+    if (bUser) await this.store.updateUser(bUser);
+  }
+
+  private createRoomEntity(params: {
+    gameType: GameType;
+    mode: RoomMode;
+    ranked: boolean;
+    timeControl: TimeControl;
+    white: RoomPlayer | null;
+    black: RoomPlayer | null;
+    status: GameStatus;
+    botDifficulty?: BotDifficulty;
+  }): GameRoom {
+    let code = generateRoomCode();
+    while (this.roomsByCode.has(code)) code = generateRoomCode();
+
+    const room: GameRoom = {
+      roomId: newId(),
+      code,
+      gameType: params.gameType,
+      mode: params.mode,
+      ranked: params.ranked,
+      botDifficulty: params.botDifficulty,
+      timeControl: params.timeControl,
+      white: params.white,
+      black: params.black,
+      whiteTimeMs: params.timeControl.initialMs,
+      blackTimeMs: params.timeControl.initialMs,
+      lastTickAt: params.status === 'active' ? Date.now() : null,
+      status: params.status,
+      drawOfferBy: null,
+      rematchVotes: [],
+      chess: params.gameType === 'chess' ? createChessState() : undefined,
+      shashka: params.gameType === 'shashka' ? createShashkaState('uzbekistan_ru') : undefined,
+      finalized: false
+    };
+
+    this.roomsById.set(room.roomId, room);
+    this.roomsByCode.set(room.code, room);
+    return room;
+  }
+
+  async attachSocketHandlers(socket: Socket, userId: string) {
+    const loadPlayer = async (gameType: GameType): Promise<RoomPlayer | null> => {
+      const user = await this.store.getUserById(userId);
+      if (!user) return null;
+      return {
+        id: user.id,
+        username: user.username,
+        rating: gameType === 'chess' ? user.eloChess : user.eloShashka,
+        isGuest: user.isGuest,
+        isBot: false,
+        socketId: socket.id
+      };
+    };
+
+    socket.on(
+      'queue:join',
+      async (payload: { gameType: GameType; timeControlId?: string; ranked?: boolean }) => {
+        const gameType: GameType = payload.gameType === 'shashka' ? 'shashka' : 'chess';
+        const tc = getTimeControl(payload.timeControlId);
+        const ranked = Boolean(payload.ranked);
+        const player = await loadPlayer(gameType);
+        if (!player) return;
+
+        if (ranked && player.isGuest) {
+          socket.emit('app:error', { code: 'RANKED_REQUIRES_LOGIN' });
+          return;
+        }
+
+        // Remove any prior queue entry from this user/socket
+        this.queue = this.queue.filter((q) => q.userId !== userId && q.socketId !== socket.id);
+
+        const matchIdx = this.queue.findIndex(
+          (q) =>
+            q.gameType === gameType &&
+            q.timeControl.id === tc.id &&
+            q.ranked === ranked &&
+            q.userId !== userId
+        );
+
+        if (matchIdx === -1) {
+          this.queue.push({
+            socketId: socket.id,
+            userId: player.id,
+            username: player.username,
+            rating: player.rating,
+            isGuest: player.isGuest,
+            gameType,
+            timeControl: tc,
+            ranked
+          });
+          socket.emit('queue:status', { searching: true, gameType, timeControlId: tc.id, ranked });
+          return;
+        }
+
+        const opp = this.queue.splice(matchIdx, 1)[0];
+        const oppSocket = this.io.sockets.sockets.get(opp.socketId);
+        if (!oppSocket) {
+          // Stale socket; enqueue current player instead
+          this.queue.push({
+            socketId: socket.id,
+            userId: player.id,
+            username: player.username,
+            rating: player.rating,
+            isGuest: player.isGuest,
+            gameType,
+            timeControl: tc,
+            ranked
+          });
+          socket.emit('queue:status', { searching: true, gameType, timeControlId: tc.id, ranked });
+          return;
+        }
+
+        const oppPlayer: RoomPlayer = {
+          id: opp.userId,
+          username: opp.username,
+          rating: opp.rating,
+          isGuest: opp.isGuest,
+          isBot: false,
+          socketId: opp.socketId
+        };
+
+        const assignWhiteFirst = Math.random() < 0.5;
+        const room = this.createRoomEntity({
+          gameType,
+          mode: 'online',
+          ranked,
+          timeControl: tc,
+          white: assignWhiteFirst ? player : oppPlayer,
+          black: assignWhiteFirst ? oppPlayer : player,
+          status: 'active'
+        });
+
+        await socket.join(room.roomId);
+        await oppSocket.join(room.roomId);
+        socket.emit('queue:status', { searching: false });
+        oppSocket.emit('queue:status', { searching: false });
+        this.broadcast(room);
+      }
+    );
+
+    socket.on('queue:leave', () => {
+      this.queue = this.queue.filter((q) => q.socketId !== socket.id);
+      socket.emit('queue:status', { searching: false });
+    });
+
+    socket.on('room:create_friend', async (payload: { gameType: GameType; timeControlId?: string }) => {
+      const gameType: GameType = payload.gameType === 'shashka' ? 'shashka' : 'chess';
+      const tc = getTimeControl(payload.timeControlId);
+      const player = await loadPlayer(gameType);
+      if (!player) return;
+
+      const room = this.createRoomEntity({
+        gameType,
+        mode: 'friend',
+        ranked: false,
+        timeControl: tc,
+        white: player,
+        black: null,
+        status: 'waiting'
+      });
+
+      await socket.join(room.roomId);
+      this.broadcast(room);
+    });
+
+    socket.on(
+      'room:create_bot',
+      async (payload: {
+        gameType: GameType;
+        difficulty?: BotDifficulty;
+        timeControlId?: string;
+        playerColor?: PlayerColor;
+      }) => {
+        const gameType: GameType = payload.gameType === 'shashka' ? 'shashka' : 'chess';
+        const difficulty: BotDifficulty = payload.difficulty ?? 'medium';
+        const tc = getTimeControl(payload.timeControlId);
+        const player = await loadPlayer(gameType);
+        if (!player) return;
+
+        const botRating = difficulty === 'easy' ? 950 : difficulty === 'medium' ? 1400 : 1850;
+        const botName =
+          gameType === 'chess'
+            ? `GrandBot (${difficulty})`
+            : `DamkaBot (${difficulty})`;
+
+        const botPlayer: RoomPlayer = {
+          id: `bot-${difficulty}`,
+          username: botName,
+          rating: botRating,
+          isGuest: false,
+          isBot: true,
+          socketId: null
+        };
+
+        const humanColor: PlayerColor = payload.playerColor === 'b' ? 'b' : 'w';
+        const room = this.createRoomEntity({
+          gameType,
+          mode: 'bot',
+          ranked: false,
+          botDifficulty: difficulty,
+          timeControl: tc,
+          white: humanColor === 'w' ? player : botPlayer,
+          black: humanColor === 'b' ? player : botPlayer,
+          status: 'active'
+        });
+
+        await socket.join(room.roomId);
+        this.broadcast(room);
+
+        if (humanColor === 'b') {
+          this.scheduleBotTurn(room);
+        }
+      }
+    );
+
+    socket.on('room:join', async (payload: { code: string }) => {
+      const code = (payload.code ?? '').trim().toUpperCase();
+      const room = this.roomsByCode.get(code);
+      if (!room) {
+        socket.emit('app:error', { code: 'ROOM_NOT_FOUND' });
+        return;
+      }
+
+      const player = await loadPlayer(room.gameType);
+      if (!player) return;
+
+      // Reconnect if already one of the seated players
+      if (room.white?.id === player.id) {
+        room.white.socketId = socket.id;
+        await socket.join(room.roomId);
+        this.broadcast(room);
+        return;
+      }
+      if (room.black?.id === player.id) {
+        room.black.socketId = socket.id;
+        await socket.join(room.roomId);
+        this.broadcast(room);
+        return;
+      }
+
+      // Join open seat in friend room
+      if (!room.black && room.status === 'waiting') {
+        room.black = player;
+        room.status = 'active';
+        room.lastTickAt = Date.now();
+        await socket.join(room.roomId);
+        this.broadcast(room);
+        return;
+      }
+
+      // Otherwise join as spectator
+      await socket.join(room.roomId);
+      socket.emit('room:state', this.toSnapshot(room));
+    });
+
+    socket.on(
+      'game:move',
+      async (payload: {
+        roomId: string;
+        from: string;
+        to: string;
+        promotion?: 'q' | 'r' | 'b' | 'n';
+      }) => {
+        const room = this.roomsById.get(payload.roomId);
+        if (!room || room.status !== 'active') return;
+
+        const turn = this.getCurrentTurn(room);
+        const seat = turn === 'w' ? room.white : room.black;
+        if (!seat || seat.isBot || seat.id !== userId) return;
+
+        const now = Date.now();
+        const hadMoves = this.getMoves(room).length > 0;
+
+        if (room.gameType === 'chess' && room.chess) {
+          const res = applyChessMove(room.chess, payload.from, payload.to, payload.promotion);
+          if (!res) {
+            socket.emit('app:error', { code: 'ILLEGAL_MOVE' });
+            return;
+          }
+          if (hadMoves && room.lastTickAt !== null) {
+            const elapsed = now - room.lastTickAt;
+            if (turn === 'w') {
+              room.whiteTimeMs = Math.max(0, room.whiteTimeMs - elapsed) + room.timeControl.incrementMs;
+            } else {
+              room.blackTimeMs = Math.max(0, room.blackTimeMs - elapsed) + room.timeControl.incrementMs;
+            }
+          }
+          room.lastTickAt = now;
+          room.chess = res.state;
+          room.status = res.state.status;
+          room.endReason = res.state.endReason;
+          room.drawOfferBy = null;
+        } else if (room.gameType === 'shashka' && room.shashka) {
+          const res = applyShashkaStep(room.shashka, payload.from, payload.to);
+          if (!res) {
+            socket.emit('app:error', { code: 'ILLEGAL_MOVE' });
+            return;
+          }
+          if (res.turnEnded && hadMoves && room.lastTickAt !== null) {
+            const elapsed = now - room.lastTickAt;
+            if (turn === 'w') {
+              room.whiteTimeMs = Math.max(0, room.whiteTimeMs - elapsed) + room.timeControl.incrementMs;
+            } else {
+              room.blackTimeMs = Math.max(0, room.blackTimeMs - elapsed) + room.timeControl.incrementMs;
+            }
+            room.lastTickAt = now;
+          } else if (!hadMoves) {
+            room.lastTickAt = now;
+          }
+          room.shashka = res.state;
+          room.status = res.state.status;
+          room.endReason = res.state.endReason;
+          if (res.turnEnded) room.drawOfferBy = null;
+        }
+
+        if (room.status !== 'active') {
+          room.lastTickAt = null;
+          await this.finalizeGame(room);
+        }
+
+        this.broadcast(room);
+
+        if (room.status === 'active') {
+          const nextTurn = this.getCurrentTurn(room);
+          const nextSeat = nextTurn === 'w' ? room.white : room.black;
+          if (nextSeat?.isBot) {
+            this.scheduleBotTurn(room);
+          }
+        }
+      }
+    );
+
+    socket.on('game:resign', async (payload: { roomId: string }) => {
+      const room = this.roomsById.get(payload.roomId);
+      if (!room || room.status !== 'active') return;
+      const isWhite = room.white?.id === userId;
+      const isBlack = room.black?.id === userId;
+      if (!isWhite && !isBlack) return;
+
+      room.status = isWhite ? 'black_wins' : 'white_wins';
+      room.endReason = 'resignation';
+      room.lastTickAt = null;
+      await this.finalizeGame(room);
+      this.broadcast(room);
+    });
+
+    socket.on('game:draw_offer', (payload: { roomId: string }) => {
+      const room = this.roomsById.get(payload.roomId);
+      if (!room || room.status !== 'active' || room.mode === 'bot') return;
+      const color: PlayerColor | null =
+        room.white?.id === userId ? 'w' : room.black?.id === userId ? 'b' : null;
+      if (!color) return;
+      room.drawOfferBy = color;
+      this.broadcast(room);
+    });
+
+    socket.on('game:draw_respond', async (payload: { roomId: string; accept: boolean }) => {
+      const room = this.roomsById.get(payload.roomId);
+      if (!room || room.status !== 'active' || !room.drawOfferBy) return;
+      const color: PlayerColor | null =
+        room.white?.id === userId ? 'w' : room.black?.id === userId ? 'b' : null;
+      if (!color || color === room.drawOfferBy) return;
+
+      if (payload.accept) {
+        room.status = 'draw';
+        room.endReason = 'agreement';
+        room.lastTickAt = null;
+        room.drawOfferBy = null;
+        await this.finalizeGame(room);
+      } else {
+        room.drawOfferBy = null;
+      }
+      this.broadcast(room);
+    });
+
+    socket.on('game:rematch', async (payload: { roomId: string }) => {
+      const room = this.roomsById.get(payload.roomId);
+      if (!room || room.status === 'active' || room.status === 'waiting') return;
+      const color: PlayerColor | null =
+        room.white?.id === userId ? 'w' : room.black?.id === userId ? 'b' : null;
+      if (!color) return;
+
+      if (!room.rematchVotes.includes(color)) {
+        room.rematchVotes.push(color);
+      }
+
+      const botAutoAccept = room.mode === 'bot';
+      if (botAutoAccept || room.rematchVotes.length >= 2) {
+        const oldWhite = room.white;
+        const oldBlack = room.black;
+        room.white = oldBlack;
+        room.black = oldWhite;
+        room.whiteTimeMs = room.timeControl.initialMs;
+        room.blackTimeMs = room.timeControl.initialMs;
+        room.lastTickAt = Date.now();
+        room.status = 'active';
+        room.endReason = undefined;
+        room.drawOfferBy = null;
+        room.rematchVotes = [];
+        room.finalized = false;
+        room.chess = room.gameType === 'chess' ? createChessState() : undefined;
+        room.shashka = room.gameType === 'shashka' ? createShashkaState('uzbekistan_ru') : undefined;
+        this.broadcast(room);
+        if (room.white?.isBot) {
+          this.scheduleBotTurn(room);
+        }
+        return;
+      }
+
+      this.broadcast(room);
+    });
+
+    socket.on('disconnect', () => {
+      this.queue = this.queue.filter((q) => q.socketId !== socket.id);
+      for (const room of this.roomsById.values()) {
+        let changed = false;
+        if (room.white?.socketId === socket.id) {
+          room.white.socketId = null;
+          changed = true;
+        }
+        if (room.black?.socketId === socket.id) {
+          room.black.socketId = null;
+          changed = true;
+        }
+        if (changed) this.broadcast(room);
+      }
+    });
+  }
+
+  private scheduleBotTurn(room: GameRoom) {
+    const difficulty = room.botDifficulty ?? 'medium';
+    setTimeout(() => {
+      void this.executeBotTurn(room.roomId, difficulty);
+    }, 350);
+  }
+
+  private async executeBotTurn(roomId: string, difficulty: BotDifficulty) {
+    const room = this.roomsById.get(roomId);
+    if (!room || room.status !== 'active') return;
+    const turn = this.getCurrentTurn(room);
+    const activeSeat = turn === 'w' ? room.white : room.black;
+    if (!activeSeat?.isBot) return;
+
+    if (room.gameType === 'chess' && room.chess) {
+      const move = chooseChessBotMove(room.chess.fen, difficulty);
+      if (!move) return;
+      const res = applyChessMove(room.chess, move.from, move.to, move.promotion);
+      if (!res) return;
+      room.chess = res.state;
+      room.status = res.state.status;
+      room.endReason = res.state.endReason;
+      this.broadcast(room);
+    } else if (room.gameType === 'shashka' && room.shashka) {
+      const steps = chooseShashkaBotTurn(room.shashka, difficulty);
+      if (!steps || steps.length === 0) return;
+
+      for (let i = 0; i < steps.length; i++) {
+        const s = steps[i];
+        const res = applyShashkaStep(room.shashka, s.from, s.to);
+        if (!res) break;
+        room.shashka = res.state;
+        room.status = res.state.status;
+        room.endReason = res.state.endReason;
+        this.broadcast(room);
+        if (i < steps.length - 1) {
+          await new Promise((r) => setTimeout(r, 260));
+        }
+      }
+    }
+  }
+}

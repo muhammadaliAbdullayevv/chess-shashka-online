@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="day"] {
+  --sky-bg: #eef6ff;
+  --sky-bg-grad: radial-gradient(circle at top center, #ffffff 0%, #eef6ff 55%, #e2eeff 100%);
+  --sky-nav: rgba(255, 255, 255, 0.92);
+  --sky-surface: #ffffff;
+  --sky-surface-alt: #e0eeff;
+  --sky-border: #c6ddfb;
+  --sky-text: #0f172a;
+  --sky-muted: #526580;
+  --sky-primary-solid: #0284c7;
+  --sky-primary-grad: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+  --sky-primary-text: #ffffff;
+  --sky-accent-soft: #dbeafe;
+  --sky-accent-text: #0369a1;
+}
+
+/* Comfortable Twilight Slate-Blue Night Mode (never pitch black!) */
+[data-theme="night"] {
+  --sky-bg: #162238;
+  --sky-bg-grad: radial-gradient(circle at top center, #1e2f4c 0%, #162238 60%, #121d30 100%);
+  --sky-nav: rgba(26, 40, 66, 0.92);
+  --sky-surface: #1f2f4c;
+  --sky-surface-alt: #283c5e;
+  --sky-border: #364f7a;
+  --sky-text: #f1f7ff;
+  --sky-muted: #a0b8db;
+  --sky-primary-solid: #38bdf8;
+  --sky-primary-grad: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+  --sky-primary-text: #07172c;
+  --sky-accent-soft: #223b61;
+  --sky-accent-text: #7dd3fc;
+}
+
+body {
+  background: var(--sky-bg-grad);
+  background-color: var(--sky-bg);
+  color: var(--sky-text);
+  min-height: 100vh;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Natural Cream Maple & Rich Walnut Board (independent of UI blue theme!) */
+.wood-light {
+  background-color: #edd9bb;
+  background-image:
+    radial-gradient(ellipse at 25% 20%, rgba(255, 255, 255, 0.42), transparent 60%),
+    linear-gradient(125deg, rgba(160, 120, 75, 0.14) 0%, rgba(255, 255, 255, 0.08) 45%, rgba(145, 105, 65, 0.2) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(90, 62, 35, 0.14);
+}
+
+.wood-dark {
+  background-color: #815335;
+  background-image:
+    radial-gradient(ellipse at 70% 30%, rgba(255, 255, 255, 0.07), transparent 55%),
+    linear-gradient(135deg, rgba(45, 22, 10, 0.28) 0%, rgba(155, 105, 65, 0.14) 50%, rgba(36, 18, 8, 0.35) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.board-frame {
+  background: linear-gradient(145deg, #6b472e 0%, #543622 55%, #422919 100%);
+  box-shadow:
+    0 18px 42px rgba(15, 23, 42, 0.25),
+    0 0 0 1px rgba(212, 178, 130, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.sky-btn {
+  background: var(--sky-primary-grad);
+  color: var(--sky-primary-text);
+  box-shadow: 0 6px 18px rgba(14, 165, 233, 0.28);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.sky-btn:hover {
+  filter: brightness(1.06);
+}
+
+.sky-btn:active {
+  transform: scale(0.985);
+}

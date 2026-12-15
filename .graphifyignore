@@ -1,0 +1,15 @@
+node_modules/
+venv/
+.venv/
+.git/
+build/
+dist/
+.dart_tool/
+graphify-out/
+*.png
+*.jpg
+*.jpeg
+*.pdf
+*.zip
+*.ttf
+.metadata

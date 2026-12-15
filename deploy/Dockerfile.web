@@ -1,0 +1,29 @@
+FROM node:22-alpine AS builder
+WORKDIR /app
+
+ARG NEXT_PUBLIC_API_URL=https://shashkachess.mabdullayev.dev
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+
+COPY package.json tsconfig.base.json ./
+COPY packages/game-core/package.json packages/game-core/
+COPY packages/i18n/package.json packages/i18n/
+COPY apps/web/package.json apps/web/
+
+RUN npm install --workspace=@cso/game-core --workspace=@cso/i18n --workspace=@cso/web
+
+COPY packages/game-core packages/game-core
+COPY packages/i18n packages/i18n
+COPY apps/web apps/web
+
+RUN npm --workspace=@cso/game-core run build && npm --workspace=@cso/i18n run build && npm --workspace=@cso/web run build
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3000
+
+COPY --from=builder /app/apps/web/.next/standalone ./
+COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
+
+EXPOSE 3000
+CMD ["node", "apps/web/server.js"]
