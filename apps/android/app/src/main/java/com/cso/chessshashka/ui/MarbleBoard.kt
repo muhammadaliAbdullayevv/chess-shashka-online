@@ -164,9 +164,9 @@ fun MarbleBoard(
                                 drawRect(color = Color(0x40F59E0B), topLeft = topLeft, size = Size(sq, sq))
                             }
                             if (selectedSquare == sqName) {
-                                drawRect(color = Color(0x4D0EA5E9), topLeft = topLeft, size = Size(sq, sq))
+                                drawRect(color = Color(0x4D22A06B), topLeft = topLeft, size = Size(sq, sq))
                                 drawRect(
-                                    color = Color(0xFF0284C7),
+                                    color = Color(0xFF167A50),
                                     topLeft = topLeft,
                                     size = Size(sq, sq),
                                     style = Stroke(width = 3.2f)
@@ -212,14 +212,14 @@ fun MarbleBoard(
                             if (capFlag != null) {
                                 if (capFlag) {
                                     drawCircle(
-                                        color = Color(0xE60EA5E9),
+                                        color = Color(0xE622A06B),
                                         radius = sq * 0.43f,
                                         center = center,
                                         style = Stroke(width = sq * 0.085f)
                                     )
                                 } else {
                                     drawCircle(
-                                        color = Color(0xCC0284C7),
+                                        color = Color(0xCC167A50),
                                         radius = sq * 0.16f,
                                         center = center
                                     )

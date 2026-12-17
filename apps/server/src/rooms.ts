@@ -22,6 +22,19 @@ import { computeEloDelta, DataStore, newId } from './store.js';
 
 export type RoomMode = 'online' | 'friend' | 'bot';
 
+const RECONNECT_GRACE_MS = 45_000;
+const ALLOWED_EMOTES = new Set([
+  '😎',
+  '👏',
+  '🤝',
+  '😮',
+  '🤔',
+  'nice_move',
+  'good_luck',
+  'well_played',
+  'thanks'
+]);
+
 export interface RoomPlayer {
   id: string;
   username: string;
@@ -29,6 +42,7 @@ export interface RoomPlayer {
   isGuest: boolean;
   isBot: boolean;
   socketId: string | null;
+  reconnectDeadlineAt?: number | null;
 }
 
 export interface GameRoom {
@@ -46,6 +60,8 @@ export interface GameRoom {
   lastTickAt: number | null;
   status: GameStatus;
   endReason?: GameEndReason;
+  eloDeltaWhite?: number;
+  eloDeltaBlack?: number;
   drawOfferBy: PlayerColor | null;
   rematchVotes: PlayerColor[];
   chess?: ChessState;
@@ -61,12 +77,14 @@ export interface RoomSnapshot {
   ranked: boolean;
   botDifficulty?: BotDifficulty;
   timeControl: TimeControl;
-  white: Omit<RoomPlayer, 'socketId'> & { connected: boolean } | null;
-  black: Omit<RoomPlayer, 'socketId'> & { connected: boolean } | null;
+  white: (Omit<RoomPlayer, 'socketId'> & { connected: boolean }) | null;
+  black: (Omit<RoomPlayer, 'socketId'> & { connected: boolean }) | null;
   whiteTimeMs: number;
   blackTimeMs: number;
   status: GameStatus;
   endReason?: GameEndReason;
+  eloDeltaWhite?: number;
+  eloDeltaBlack?: number;
   turn: PlayerColor;
   moves: MoveRecord[];
   drawOfferBy: PlayerColor | null;
@@ -168,7 +186,8 @@ export class RoomManager {
             rating: room.white.rating,
             isGuest: room.white.isGuest,
             isBot: room.white.isBot,
-            connected: room.white.isBot || room.white.socketId !== null
+            connected: room.white.isBot || room.white.socketId !== null,
+            reconnectDeadlineAt: room.white.reconnectDeadlineAt ?? null
           }
         : null,
       black: room.black
@@ -178,13 +197,16 @@ export class RoomManager {
             rating: room.black.rating,
             isGuest: room.black.isGuest,
             isBot: room.black.isBot,
-            connected: room.black.isBot || room.black.socketId !== null
+            connected: room.black.isBot || room.black.socketId !== null,
+            reconnectDeadlineAt: room.black.reconnectDeadlineAt ?? null
           }
         : null,
       whiteTimeMs: clocks.whiteTimeMs,
       blackTimeMs: clocks.blackTimeMs,
       status: room.status,
       endReason: room.endReason,
+      eloDeltaWhite: room.eloDeltaWhite,
+      eloDeltaBlack: room.eloDeltaBlack,
       turn: this.getCurrentTurn(room),
       moves: this.getMoves(room),
       drawOfferBy: room.drawOfferBy,
@@ -212,8 +234,29 @@ export class RoomManager {
   private async tickClocks() {
     const now = Date.now();
     for (const room of this.roomsById.values()) {
-      if (room.status !== 'active' || room.mode === 'bot' || room.lastTickAt === null) continue;
-      if (this.getMoves(room).length === 0) continue;
+      if (room.status !== 'active' || room.mode === 'bot') continue;
+
+      // Enforce 45s reconnect grace period on dropped human seats
+      if (room.white && !room.white.isBot && room.white.reconnectDeadlineAt && now >= room.white.reconnectDeadlineAt) {
+        room.status = 'black_wins';
+        room.endReason = 'abandonment';
+        room.lastTickAt = null;
+        room.white.reconnectDeadlineAt = null;
+        await this.finalizeGame(room);
+        this.broadcast(room);
+        continue;
+      }
+      if (room.black && !room.black.isBot && room.black.reconnectDeadlineAt && now >= room.black.reconnectDeadlineAt) {
+        room.status = 'white_wins';
+        room.endReason = 'abandonment';
+        room.lastTickAt = null;
+        room.black.reconnectDeadlineAt = null;
+        await this.finalizeGame(room);
+        this.broadcast(room);
+        continue;
+      }
+
+      if (room.lastTickAt === null || this.getMoves(room).length === 0) continue;
 
       const elapsed = now - room.lastTickAt;
       const turn = this.getCurrentTurn(room);
@@ -275,6 +318,8 @@ export class RoomManager {
         bUser.eloChess = Math.max(100, bUser.eloChess + deltaB);
         room.white.rating = wUser.eloChess;
         room.black.rating = bUser.eloChess;
+        room.eloDeltaWhite = deltaW;
+        room.eloDeltaBlack = deltaB;
       } else {
         const deltaW = computeEloDelta(wUser.eloShashka, bUser.eloShashka, whiteScore);
         const deltaB = computeEloDelta(bUser.eloShashka, wUser.eloShashka, blackScore);
@@ -282,6 +327,8 @@ export class RoomManager {
         bUser.eloShashka = Math.max(100, bUser.eloShashka + deltaB);
         room.white.rating = wUser.eloShashka;
         room.black.rating = bUser.eloShashka;
+        room.eloDeltaWhite = deltaW;
+        room.eloDeltaBlack = deltaB;
       }
     }
 
@@ -329,6 +376,26 @@ export class RoomManager {
   }
 
   async attachSocketHandlers(socket: Socket, userId: string) {
+    // Auto-rejoin any active or waiting room on reconnect
+    for (const room of this.roomsById.values()) {
+      if (room.status !== 'active' && room.status !== 'waiting') continue;
+      let rejoined = false;
+      if (room.white?.id === userId) {
+        room.white.socketId = socket.id;
+        room.white.reconnectDeadlineAt = null;
+        rejoined = true;
+      }
+      if (room.black?.id === userId) {
+        room.black.socketId = socket.id;
+        room.black.reconnectDeadlineAt = null;
+        rejoined = true;
+      }
+      if (rejoined) {
+        await socket.join(room.roomId);
+        this.broadcast(room);
+      }
+    }
+
     const loadPlayer = async (gameType: GameType): Promise<RoomPlayer | null> => {
       const user = await this.store.getUserById(userId);
       if (!user) return null;
@@ -517,12 +584,14 @@ export class RoomManager {
       // Reconnect if already one of the seated players
       if (room.white?.id === player.id) {
         room.white.socketId = socket.id;
+        room.white.reconnectDeadlineAt = null;
         await socket.join(room.roomId);
         this.broadcast(room);
         return;
       }
       if (room.black?.id === player.id) {
         room.black.socketId = socket.id;
+        room.black.reconnectDeadlineAt = null;
         await socket.join(room.roomId);
         this.broadcast(room);
         return;
@@ -663,6 +732,20 @@ export class RoomManager {
       this.broadcast(room);
     });
 
+    socket.on('game:emote', (payload: { roomId: string; emote: string }) => {
+      const room = this.roomsById.get(payload.roomId);
+      if (!room || !ALLOWED_EMOTES.has(payload.emote)) return;
+      const fromColor: PlayerColor | null =
+        room.white?.id === userId ? 'w' : room.black?.id === userId ? 'b' : null;
+      if (!fromColor) return;
+      this.io.to(room.roomId).emit('game:emote', {
+        roomId: room.roomId,
+        fromColor,
+        emote: payload.emote,
+        ts: Date.now()
+      });
+    });
+
     socket.on('game:rematch', async (payload: { roomId: string }) => {
       const room = this.roomsById.get(payload.roomId);
       if (!room || room.status === 'active' || room.status === 'waiting') return;
@@ -685,6 +768,8 @@ export class RoomManager {
         room.lastTickAt = Date.now();
         room.status = 'active';
         room.endReason = undefined;
+        room.eloDeltaWhite = undefined;
+        room.eloDeltaBlack = undefined;
         room.drawOfferBy = null;
         room.rematchVotes = [];
         room.finalized = false;
@@ -702,14 +787,21 @@ export class RoomManager {
 
     socket.on('disconnect', () => {
       this.queue = this.queue.filter((q) => q.socketId !== socket.id);
+      const deadline = Date.now() + RECONNECT_GRACE_MS;
       for (const room of this.roomsById.values()) {
         let changed = false;
         if (room.white?.socketId === socket.id) {
           room.white.socketId = null;
+          if (room.status === 'active' && room.mode !== 'bot') {
+            room.white.reconnectDeadlineAt = deadline;
+          }
           changed = true;
         }
         if (room.black?.socketId === socket.id) {
           room.black.socketId = null;
+          if (room.status === 'active' && room.mode !== 'bot') {
+            room.black.reconnectDeadlineAt = deadline;
+          }
           changed = true;
         }
         if (changed) this.broadcast(room);

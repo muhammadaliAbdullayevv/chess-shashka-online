@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -e
+
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Prefer JDK 17 or 21 over system JDK 25+ for Gradle 8.13 compatibility
+if [ -z "$JAVA_HOME" ] || "$JAVA_HOME/bin/java" -version 2>&1 | grep -qE '"2[2-9]\.|"3[0-9]\.'; then
+  for candidate in \
+    "$HOME/android-studio/jbr" \
+    "/usr/lib/jvm/java-21-openjdk" \
+    "/usr/lib/jvm/java-17-openjdk"; do
+    if [ -x "$candidate/bin/java" ]; then
+      export JAVA_HOME="$candidate"
+      break
+    fi
+  done
+fi
+
+GRADLE_BIN="$(find "$HOME/.gradle/wrapper/dists/gradle-8.13-bin" -name gradle -type f 2>/dev/null | head -n 1)"
+if [ -n "$GRADLE_BIN" ]; then
+  exec "$GRADLE_BIN" -p "$APP_DIR" "$@"
+elif command -v gradle >/dev/null 2>&1; then
+  exec gradle -p "$APP_DIR" "$@"
+else
+  echo "Gradle 8.13 not found. Open $APP_DIR in Android Studio or install Gradle 8.13." >&2
+  exit 1
+fi

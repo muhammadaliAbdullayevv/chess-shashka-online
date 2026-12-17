@@ -27,7 +27,9 @@ data class OnlineSeat(
     val id: String,
     val username: String,
     val rating: Int,
-    val isBot: Boolean
+    val isBot: Boolean,
+    val connected: Boolean = true,
+    val reconnectDeadlineAt: Long? = null
 )
 
 data class OnlineRoomSnapshot(
@@ -40,6 +42,9 @@ data class OnlineRoomSnapshot(
     val whiteTimeMs: Long,
     val blackTimeMs: Long,
     val status: String,
+    val endReason: String?,
+    val eloDeltaWhite: Int?,
+    val eloDeltaBlack: Int?,
     val turn: PlayerColor,
     val chessFen: String?,
     val chessInCheck: Boolean,
@@ -47,6 +52,11 @@ data class OnlineRoomSnapshot(
     val shashkaChain: Pair<Int, Int>?,
     val moves: List<String>,
     val drawOfferBy: PlayerColor?
+)
+
+data class EmoteEvent(
+    val fromColor: PlayerColor,
+    val emote: String
 )
 
 class OnlineClient {
@@ -138,6 +148,7 @@ class OnlineClient {
         token: String,
         onQueue: (Boolean) -> Unit,
         onRoom: (OnlineRoomSnapshot) -> Unit,
+        onEmote: (EmoteEvent) -> Unit,
         onError: (String) -> Unit
     ) {
         disconnect()
@@ -152,6 +163,11 @@ class OnlineClient {
         sock.on("room:state") { args ->
             val obj = args.firstOrNull() as? JSONObject ?: return@on
             onRoom(parseRoom(obj))
+        }
+        sock.on("game:emote") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            val col = if (obj.optString("fromColor") == "b") PlayerColor.B else PlayerColor.W
+            onEmote(EmoteEvent(col, obj.optString("emote")))
         }
         sock.on("app:error") { args ->
             val obj = args.firstOrNull() as? JSONObject ?: return@on
@@ -214,6 +230,13 @@ class OnlineClient {
         socket?.emit("game:rematch", JSONObject().put("roomId", roomId))
     }
 
+    fun sendEmote(roomId: String, emote: String) {
+        socket?.emit("game:emote", JSONObject().apply {
+            put("roomId", roomId)
+            put("emote", emote)
+        })
+    }
+
     fun disconnect() {
         socket?.disconnect()
         socket?.off()
@@ -236,7 +259,9 @@ class OnlineClient {
             id = obj.getString("id"),
             username = obj.getString("username"),
             rating = obj.optInt("rating", 1200),
-            isBot = obj.optBoolean("isBot", false)
+            isBot = obj.optBoolean("isBot", false),
+            connected = obj.optBoolean("connected", true),
+            reconnectDeadlineAt = if (obj.isNull("reconnectDeadlineAt")) null else obj.optLong("reconnectDeadlineAt")
         )
     }
 
@@ -277,6 +302,9 @@ class OnlineClient {
             whiteTimeMs = obj.optLong("whiteTimeMs", 180_000L),
             blackTimeMs = obj.optLong("blackTimeMs", 180_000L),
             status = obj.getString("status"),
+            endReason = obj.optString("endReason").takeIf { it.isNotEmpty() },
+            eloDeltaWhite = if (obj.has("eloDeltaWhite") && !obj.isNull("eloDeltaWhite")) obj.optInt("eloDeltaWhite") else null,
+            eloDeltaBlack = if (obj.has("eloDeltaBlack") && !obj.isNull("eloDeltaBlack")) obj.optInt("eloDeltaBlack") else null,
             turn = if (obj.optString("turn") == "b") PlayerColor.B else PlayerColor.W,
             chessFen = chessObj?.optString("fen"),
             chessInCheck = chessObj?.optBoolean("inCheck", false) ?: false,

@@ -15,12 +15,14 @@
   "13": "i18n/package.json",
   "14": "i18n/src/index.ts",
   "15": "compilerOptions",
+  "16": "PostgresStore",
   "17": "package.json",
   "18": "MainActivity.kt",
   "19": "AppLocale",
   "20": "server/tsconfig.json",
   "21": "game-core/tsconfig.json",
   "22": "i18n/tsconfig.json",
+  "23": "AppScreen",
   "24": "Chess & Shashka Online",
   "25": "next-env.d.ts",
   "26": "postcss.config.mjs",
@@ -30,5 +32,5 @@
   "30": "settings.gradle.kts",
   "31": "proxy.mjs",
   "32": "MainScreen",
-  "33": "AppTab"
+  "33": "gradlew"
 }

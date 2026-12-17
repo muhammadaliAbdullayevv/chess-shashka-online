@@ -1,14 +1,19 @@
-# Graph Report - chessgameapp  (2026-12-15)
+# Graph Report - chessgameapp  (2026-12-18)
 
 ## Corpus Check
-- 50 files · ~30,269 words
+- 51 files · ~34,368 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 11 file(s) not represented in the graph (top: .xml 3, (none) 2, .properties 2)
 
 ## Summary
-- 584 nodes · 1062 edges · 32 communities (24 shown, 8 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 16 edges (avg confidence: 0.85)
+- 595 nodes · 1098 edges · 34 communities (24 shown, 10 thin omitted)
+- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 16 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
+
+## Graph Freshness
+- Built from commit: `c796aee9`
+- Run `git rev-parse HEAD` and compare to check if the graph is stale.
+- Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - rooms.ts
@@ -26,55 +31,56 @@
 - i18n/package.json
 - i18n/src/index.ts
 - compilerOptions
+- PostgresStore
 - package.json
 - MainActivity.kt
 - AppLocale
 - server/tsconfig.json
 - game-core/tsconfig.json
 - i18n/tsconfig.json
+- AppScreen
 - Chess & Shashka Online
 - postcss.config.mjs
 - CLAUDE.md
 - proxy.mjs
 - MainScreen
-- AppTab
 
 ## God Nodes (most connected - your core abstractions)
-1. `OnlineClient` - 21 edges
-2. `RoomManager` - 18 edges
-3. `ChessEngine` - 17 edges
-4. `MainScreen()` - 17 edges
-5. `ShashkaEngine` - 16 edges
-6. `compilerOptions` - 16 edges
-7. `GameType` - 16 edges
-8. `DataStore` - 15 edges
-9. `GameWorkspace()` - 14 edges
-10. `getLegalShashkaSteps()` - 14 edges
+1. `OnlineClient` - 22 edges
+2. `MainScreen()` - 20 edges
+3. `RoomManager` - 18 edges
+4. `GameWorkspace()` - 18 edges
+5. `ChessEngine` - 17 edges
+6. `ShashkaEngine` - 16 edges
+7. `compilerOptions` - 16 edges
+8. `applyShashkaStep()` - 16 edges
+9. `GameType` - 16 edges
+10. `DataStore` - 15 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `BoardView()` --calls--> `getLegalShashkaSteps()`  [EXTRACTED]
   apps/web/src/components/BoardView.tsx → packages/game-core/src/shashka.ts
+- `EmoteEvent` --references--> `PlayerColor`  [EXTRACTED]
+  apps/web/src/components/GameWorkspace.tsx → packages/game-core/src/types.ts
+- `GameWorkspace()` --calls--> `applyShashkaStep()`  [EXTRACTED]
+  apps/web/src/components/GameWorkspace.tsx → packages/game-core/src/shashka.ts
 - `GameWorkspace()` --calls--> `getLegalShashkaSteps()`  [EXTRACTED]
   apps/web/src/components/GameWorkspace.tsx → packages/game-core/src/shashka.ts
-- `MainScreen()` --calls--> `Coord`  [INFERRED]
-  apps/android/app/src/main/java/com/cso/chessshashka/ui/MainScreen.kt → apps/android/app/src/main/java/com/cso/chessshashka/engine/ShashkaEngine.kt
-- `MainScreen()` --calls--> `ShashkaState`  [INFERRED]
-  apps/android/app/src/main/java/com/cso/chessshashka/ui/MainScreen.kt → apps/android/app/src/main/java/com/cso/chessshashka/engine/ShashkaEngine.kt
-- `MatchScreen()` --calls--> `MarbleBoard()`  [INFERRED]
-  apps/android/app/src/main/java/com/cso/chessshashka/ui/MainScreen.kt → apps/android/app/src/main/java/com/cso/chessshashka/ui/MarbleBoard.kt
+- `GameWorkspace()` --calls--> `chooseShashkaBotTurn()`  [EXTRACTED]
+  apps/web/src/components/GameWorkspace.tsx → packages/game-core/src/shashkaBot.ts
 
 ## Import Cycles
 - None detected.
 
-## Communities (32 total, 8 thin omitted)
+## Communities (34 total, 10 thin omitted)
 
 ### Community 0 - "rooms.ts"
-Cohesion: 0.09
-Nodes (47): GameRoom, generateRoomCode(), QueueEntry, RoomMode, RoomPlayer, RoomSnapshot, MatchRecord, HomePage() (+39 more)
+Cohesion: 0.07
+Nodes (54): ALLOWED_EMOTES, GameRoom, generateRoomCode(), QueueEntry, RoomMode, RoomPlayer, RoomSnapshot, computeEloDelta() (+46 more)
 
 ### Community 1 - "store.ts"
-Cohesion: 0.06
-Nodes (22): express@^4.21.2, createAuthRouter(), extractBearer(), signUserToken(), TokenPayload, verifyUserToken(), main(), PORT (+14 more)
+Cohesion: 0.08
+Nodes (16): express@^4.21.2, createAuthRouter(), extractBearer(), signUserToken(), TokenPayload, verifyUserToken(), main(), PORT (+8 more)
 
 ### Community 2 - "web/package.json"
 Cohesion: 0.06
@@ -93,8 +99,8 @@ Cohesion: 0.16
 Nodes (11): BotDifficulty, EASY, HARD, MEDIUM, Coord, PlayerColor, B, W (+3 more)
 
 ### Community 6 - "OnlineClient"
-Cohesion: 0.09
-Nodes (4): OnlineClient, OnlineRoomSnapshot, OnlineSeat, UserProfile
+Cohesion: 0.08
+Nodes (5): EmoteEvent, OnlineClient, OnlineRoomSnapshot, OnlineSeat, UserProfile
 
 ### Community 7 - "shashka.ts"
 Cohesion: 0.15
@@ -148,6 +154,10 @@ Nodes (6): compilerOptions, outDir, rootDir, extends, include, ../../tsconfig.ba
 Cohesion: 0.29
 Nodes (6): compilerOptions, outDir, rootDir, extends, include, ../../tsconfig.base.json
 
+### Community 23 - "AppScreen"
+Cohesion: 0.33
+Nodes (6): AppScreen, ARENA, HOME, MATCHMAKING, PROFILE, RANKING
+
 ### Community 24 - "Chess & Shashka Online"
 Cohesion: 0.40
 Nodes (4): Chess & Shashka Online, Deploying to Your VPS (`shashkaChess` Subdomain), Local Development, Structure
@@ -157,32 +167,28 @@ Cohesion: 0.29
 Nodes (5): isBackendPath(), proxy, PROXY_PORT, SERVER_PORT, WEB_PORT
 
 ### Community 32 - "MainScreen"
-Cohesion: 0.28
-Nodes (10): formatClock(), GameVariantCard(), HomeScreen(), MainScreen(), MatchScreen(), PlayerBarCard(), ProfileScreen(), RankingScreen() (+2 more)
-
-### Community 33 - "AppTab"
-Cohesion: 0.40
-Nodes (5): AppTab, HOME, MATCH, PROFILE, RANKING
+Cohesion: 0.22
+Nodes (13): ArenaScreenV3(), ChessCheckersBackdrop(), ClubPalette, DockActionChip(), formatClock(), GameHeroCardV3(), HomeScreenV3(), MainScreen() (+5 more)
 
 ## Knowledge Gaps
-- **16 isolated node(s):** `W`, `B`, `EASY`, `MEDIUM`, `HARD` (+11 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 235 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **8 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **17 isolated node(s):** `W`, `B`, `EASY`, `MEDIUM`, `HARD` (+12 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 238 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **10 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `MainScreen()` connect `MainScreen` to `ShashkaEngine`, `OnlineClient`, `ChessEngine`, `MainScreen.kt`, `MainActivity.kt`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
+  _High betweenness centrality (0.040) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `MainScreen()` (e.g. with `Coord` and `ShashkaState`) actually correct?**
   _`MainScreen()` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `W`, `B`, `EASY` to the rest of the system?**
-  _16 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _17 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `rooms.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.08581349206349206 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.07243243243243243 - nodes in this community are weakly interconnected._
 - **Why does `react` connect `rooms.ts` to `web/package.json`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+  _High betweenness centrality (0.024) - this node is a cross-community bridge._
 - **Should `store.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.05754475703324808 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.08333333333333333 - nodes in this community are weakly interconnected._
 - **Why does `socket.io` connect `server/package.json` to `rooms.ts`, `store.ts`?**
-  _High betweenness centrality (0.022) - this node is a cross-community bridge._
+  _High betweenness centrality (0.023) - this node is a cross-community bridge._

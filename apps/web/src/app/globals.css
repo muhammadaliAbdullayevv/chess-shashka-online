@@ -1,48 +1,61 @@
 @import "tailwindcss";
 
 :root,
-[data-theme="day"] {
-  --sky-bg: #eef6ff;
-  --sky-bg-grad: radial-gradient(circle at top center, #ffffff 0%, #eef6ff 55%, #e2eeff 100%);
-  --sky-nav: rgba(255, 255, 255, 0.92);
-  --sky-surface: #ffffff;
-  --sky-surface-alt: #e0eeff;
-  --sky-border: #c6ddfb;
-  --sky-text: #0f172a;
-  --sky-muted: #526580;
-  --sky-primary-solid: #0284c7;
-  --sky-primary-grad: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
-  --sky-primary-text: #ffffff;
-  --sky-accent-soft: #dbeafe;
-  --sky-accent-text: #0369a1;
+[data-theme="night"] {
+  --club-bg: #141816;
+  --club-bg-grad: radial-gradient(circle at 50% 15%, rgba(34, 108, 72, 0.28), rgba(20, 24, 22, 0.96) 72%);
+  --club-check-dark: rgba(255, 255, 255, 0.028);
+  --club-check-light: rgba(255, 255, 255, 0.006);
+  --club-surface: rgba(34, 41, 37, 0.94);
+  --club-surface-alt: #2c3530;
+  --club-border: #3c4942;
+  --club-text: #f5f2eb;
+  --club-muted: #b5c4ba;
+  --club-emerald: #22a06b;
+  --club-emerald-dark: #167a50;
+  --club-emerald-lip: #0e5336;
+  --club-emerald-soft: rgba(52, 211, 153, 0.15);
+  --club-emerald-text: #6ee7b7;
+  --club-amber: #e5a93b;
+  --club-amber-soft: rgba(229, 169, 59, 0.15);
+  --club-dock: rgba(28, 34, 31, 0.96);
 }
 
-/* Comfortable Twilight Slate-Blue Night Mode (never pitch black!) */
-[data-theme="night"] {
-  --sky-bg: #162238;
-  --sky-bg-grad: radial-gradient(circle at top center, #1e2f4c 0%, #162238 60%, #121d30 100%);
-  --sky-nav: rgba(26, 40, 66, 0.92);
-  --sky-surface: #1f2f4c;
-  --sky-surface-alt: #283c5e;
-  --sky-border: #364f7a;
-  --sky-text: #f1f7ff;
-  --sky-muted: #a0b8db;
-  --sky-primary-solid: #38bdf8;
-  --sky-primary-grad: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
-  --sky-primary-text: #07172c;
-  --sky-accent-soft: #223b61;
-  --sky-accent-text: #7dd3fc;
+[data-theme="day"] {
+  --club-bg: #ece5d8;
+  --club-bg-grad: radial-gradient(circle at 50% 15%, rgba(255, 252, 245, 0.85), rgba(232, 224, 210, 0.96) 76%);
+  --club-check-dark: rgba(110, 72, 42, 0.055);
+  --club-check-light: rgba(255, 255, 255, 0.2);
+  --club-surface: rgba(255, 252, 246, 0.95);
+  --club-surface-alt: #efe6d7;
+  --club-border: #d6c7b2;
+  --club-text: #1f1812;
+  --club-muted: #635345;
+  --club-emerald: #22a06b;
+  --club-emerald-dark: #167a50;
+  --club-emerald-lip: #0e5336;
+  --club-emerald-soft: #e1f2ea;
+  --club-emerald-text: #146643;
+  --club-amber: #c2821b;
+  --club-amber-soft: #f8ecd4;
+  --club-dock: rgba(255, 252, 246, 0.96);
 }
 
 body {
-  background: var(--sky-bg-grad);
-  background-color: var(--sky-bg);
-  color: var(--sky-text);
+  background-color: var(--club-bg);
+  background-image:
+    var(--club-bg-grad),
+    linear-gradient(45deg, var(--club-check-dark) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--club-check-dark) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--club-check-dark) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--club-check-dark) 75%);
+  background-size: 100% 100%, 72px 72px, 72px 72px, 72px 72px, 72px 72px;
+  background-position: 0 0, 0 0, 0 36px, 36px -36px, -36px 0;
+  color: var(--club-text);
   min-height: 100vh;
-  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
-/* Natural Cream Maple & Rich Walnut Board (independent of UI blue theme!) */
+/* Natural Cream Maple & Rich Walnut Board */
 .wood-light {
   background-color: #edd9bb;
   background-image:
@@ -62,22 +75,25 @@ body {
 .board-frame {
   background: linear-gradient(145deg, #6b472e 0%, #543622 55%, #422919 100%);
   box-shadow:
-    0 18px 42px rgba(15, 23, 42, 0.25),
-    0 0 0 1px rgba(212, 178, 130, 0.45),
+    0 18px 42px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(212, 178, 130, 0.42),
     inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
-.sky-btn {
-  background: var(--sky-primary-grad);
-  color: var(--sky-primary-text);
-  box-shadow: 0 6px 18px rgba(14, 165, 233, 0.28);
-  transition: transform 0.15s ease, filter 0.15s ease;
+.btn-emerald {
+  background: linear-gradient(180deg, #22a06b 0%, #167a50 100%);
+  box-shadow: 0 3px 0 #0e5336, 0 8px 18px rgba(22, 122, 80, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  color: #ffffff;
 }
 
-.sky-btn:hover {
-  filter: brightness(1.06);
+.btn-indigo {
+  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  box-shadow: 0 3px 0 #1e3a8a, 0 8px 18px rgba(29, 78, 216, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  color: #ffffff;
 }
 
-.sky-btn:active {
-  transform: scale(0.985);
+.btn-amber {
+  background: linear-gradient(180deg, #e5a93b 0%, #c2821b 100%);
+  box-shadow: 0 3px 0 #8a580a, 0 6px 14px rgba(194, 130, 27, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #1f1302;
 }

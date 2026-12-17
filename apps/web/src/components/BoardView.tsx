@@ -229,7 +229,7 @@ export function BoardView({
                     <span className="absolute inset-0 bg-[#f59e0b]/25 pointer-events-none" />
                   )}
                   {isSelected && (
-                    <span className="absolute inset-0 bg-[#0ea5e9]/30 ring-2 ring-inset ring-[#0284c7] pointer-events-none" />
+                    <span className="absolute inset-0 bg-[#22a06b]/30 ring-2 ring-inset ring-[#167a50] pointer-events-none" />
                   )}
                   {isKingInCheck && (
                     <span className="absolute inset-0 bg-[radial-gradient(circle,rgba(239,68,68,0.8)_0%,rgba(185,28,28,0.35)_65%,transparent_100%)] pointer-events-none" />
@@ -253,10 +253,10 @@ export function BoardView({
                   )}
 
                   {target && !target.isCapture && (
-                    <span className="relative z-20 w-3.5 h-3.5 rounded-full bg-[#0284c7]/85 shadow-[0_0_8px_rgba(14,165,233,0.6)] pointer-events-none" />
+                    <span className="relative z-20 w-3.5 h-3.5 rounded-full bg-[#167a50]/90 shadow-[0_0_8px_rgba(34,160,107,0.6)] pointer-events-none" />
                   )}
                   {target && target.isCapture && (
-                    <span className="absolute inset-1 z-20 rounded-full border-[3px] border-[#0ea5e9]/90 shadow-[0_0_10px_rgba(14,165,233,0.5)] pointer-events-none" />
+                    <span className="absolute inset-1 z-20 rounded-full border-[3px] border-[#22a06b]/95 shadow-[0_0_10px_rgba(34,160,107,0.5)] pointer-events-none" />
                   )}
                 </button>
               );

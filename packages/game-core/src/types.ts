@@ -29,6 +29,7 @@ export type GameEndReason =
   | 'no_moves'
   | 'no_pieces'
   | 'timeout'
+  | 'abandonment'
   | 'resignation'
   | 'agreement'
   | 'stalemate'

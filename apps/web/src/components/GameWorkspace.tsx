@@ -3,7 +3,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
 import {
+  applyChessMove,
+  applyShashkaStep,
   BotDifficulty,
+  ChessState,
+  chooseChessBotMove,
+  chooseShashkaBotTurn,
   createChessState,
   createShashkaState,
   GameEndReason,
@@ -12,28 +17,25 @@ import {
   getLegalShashkaSteps,
   MoveRecord,
   PlayerColor,
-  ShashkaState,
-  TIME_CONTROLS
+  ShashkaState
 } from '@cso/game-core';
 import { Locale, SUPPORTED_LOCALES, t, TranslationKey } from '@cso/i18n';
 import {
-  Bot,
   Check,
   Copy,
-  Crown,
   Flag,
   Globe,
-  Grid2x2,
   Handshake,
   Home,
-  Link2,
-  LogIn,
   LogOut,
+  MessageCircle,
   Moon,
+  Play,
+  RefreshCw,
   RotateCcw,
   Sun,
-  Swords,
   Trophy,
+  Undo2,
   User,
   Volume2,
   VolumeX
@@ -71,6 +73,7 @@ interface SeatInfo {
   isGuest: boolean;
   isBot: boolean;
   connected: boolean;
+  reconnectDeadlineAt?: number | null;
 }
 
 interface RoomSnapshot {
@@ -87,6 +90,8 @@ interface RoomSnapshot {
   blackTimeMs: number;
   status: GameStatus;
   endReason?: GameEndReason;
+  eloDeltaWhite?: number;
+  eloDeltaBlack?: number;
   turn: PlayerColor;
   moves: MoveRecord[];
   drawOfferBy: PlayerColor | null;
@@ -99,6 +104,11 @@ interface RoomSnapshot {
   };
 }
 
+interface EmoteEvent {
+  fromColor: PlayerColor;
+  emote: string;
+}
+
 function formatClock(ms: number): string {
   const totalSec = Math.max(0, Math.ceil(ms / 1000));
   const min = Math.floor(totalSec / 60);
@@ -108,15 +118,18 @@ function formatClock(ms: number): string {
 
 export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string }) {
   const [locale, setLocale] = useState<Locale>('uz-Latn');
+  const [isNight, setIsNight] = useState<boolean>(true);
   const [selectedGame, setSelectedGame] = useState<GameType>('shashka');
   const [selectedTc, setSelectedTc] = useState<string>('3+2');
-  const [ranked, setRanked] = useState<boolean>(false);
   const [botDiff, setBotDiff] = useState<BotDifficulty>('medium');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [isNight, setIsNight] = useState<boolean>(false);
+  const [emotesMuted, setEmotesMuted] = useState<boolean>(false);
+  const [breakReminders, setBreakReminders] = useState<boolean>(false);
+  const [showBreakDialog, setShowBreakDialog] = useState<boolean>(false);
   const [flipped, setFlipped] = useState<boolean>(false);
-  const [mobileTab, setMobileTab] = useState<'home' | 'match' | 'ranking' | 'profile'>(
-    initialRoomCode ? 'match' : 'home'
+
+  const [mobileView, setMobileView] = useState<'home' | 'matchmaking' | 'arena' | 'ranking' | 'profile'>(
+    initialRoomCode ? 'arena' : 'home'
   );
   const [rankingGame, setRankingGame] = useState<GameType>('shashka');
   const [leaderboard, setLeaderboard] = useState<UserProfile[]>([]);
@@ -125,10 +138,23 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [searching, setSearching] = useState<boolean>(false);
+  const [searchSec, setSearchSec] = useState<number>(0);
+
+  // Online room vs Local Offline Bot (with Undo stack)
+  const [playMode, setPlayMode] = useState<'online' | 'bot'>('online');
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
+  const [localShashka, setLocalShashka] = useState<ShashkaState>(() => createShashkaState('uzbekistan_ru'));
+  const [localChess, setLocalChess] = useState<ChessState>(() => createChessState());
+  const [shashkaUndo, setShashkaUndo] = useState<ShashkaState[]>([]);
+  const [chessUndo, setChessUndo] = useState<ChessState[]>([]);
+  const [botThinking, setBotThinking] = useState<boolean>(false);
+
   const [joinCodeInput, setJoinCodeInput] = useState<string>(initialRoomCode ?? '');
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [activeEmote, setActiveEmote] = useState<EmoteEvent | null>(null);
+  const [emoteMenuOpen, setEmoteMenuOpen] = useState<boolean>(false);
+  const [resignConfirmOpen, setResignConfirmOpen] = useState<boolean>(false);
 
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
@@ -144,39 +170,55 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
 
   const tr = useCallback((key: TranslationKey) => t(locale, key), [locale]);
 
-  // Restore locale & Day/Night theme
+  const formatEmote = useCallback(
+    (raw: string) => {
+      if (raw === 'nice_move') return tr('emote_nice_move');
+      if (raw === 'good_luck') return tr('emote_good_luck');
+      if (raw === 'well_played') return tr('emote_well_played');
+      if (raw === 'thanks') return tr('emote_thanks');
+      return raw;
+    },
+    [tr]
+  );
+
+  // Restore saved preferences
   useEffect(() => {
-    const saved = typeof window !== 'undefined' ? localStorage.getItem('cso_locale') : null;
-    if (saved === 'en' || saved === 'uz-Latn' || saved === 'uz-Cyrl' || saved === 'ru') {
-      setLocale(saved);
+    if (typeof window === 'undefined') return;
+    const savedLoc = localStorage.getItem('cso_locale');
+    if (savedLoc === 'en' || savedLoc === 'uz-Latn' || savedLoc === 'uz-Cyrl' || savedLoc === 'ru') {
+      setLocale(savedLoc);
     }
-    const savedTheme = typeof window !== 'undefined' ? localStorage.getItem('cso_theme') : null;
-    if (savedTheme === 'night') {
-      setIsNight(true);
-      document.documentElement.setAttribute('data-theme', 'night');
-    } else {
-      document.documentElement.setAttribute('data-theme', 'day');
-    }
+    const savedTheme = localStorage.getItem('cso_theme') ?? 'night';
+    const night = savedTheme !== 'day';
+    setIsNight(night);
+    document.documentElement.setAttribute('data-theme', night ? 'night' : 'day');
+    setEmotesMuted(localStorage.getItem('cso_emotes_muted') === '1');
+    setBreakReminders(localStorage.getItem('cso_break_reminders') === '1');
   }, []);
 
   const toggleTheme = () => {
     setIsNight((prev) => {
       const next = !prev;
       const val = next ? 'night' : 'day';
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('cso_theme', val);
-        document.documentElement.setAttribute('data-theme', val);
-      }
+      localStorage.setItem('cso_theme', val);
+      document.documentElement.setAttribute('data-theme', val);
       return next;
     });
   };
 
   const changeLocale = (next: Locale) => {
     setLocale(next);
-    if (typeof window !== 'undefined') localStorage.setItem('cso_locale', next);
+    localStorage.setItem('cso_locale', next);
   };
 
-  // Ensure guest-first auth session
+  // Optional 30-min Break / Prayer reminder
+  useEffect(() => {
+    if (!breakReminders) return;
+    const id = setInterval(() => setShowBreakDialog(true), 30 * 60 * 1000);
+    return () => clearInterval(id);
+  }, [breakReminders]);
+
+  // Guest-first session bootstrap
   useEffect(() => {
     let cancelled = false;
     async function bootstrapSession() {
@@ -210,7 +252,7 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
     };
   }, []);
 
-  // Connect Socket.IO once token exists
+  // Connect Socket.IO
   useEffect(() => {
     if (!token) return;
     const socket = io(getApiUrl(), {
@@ -227,27 +269,33 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
 
     socket.on('queue:status', (payload: { searching: boolean }) => {
       setSearching(payload.searching);
+      if (payload.searching) {
+        setSearchSec(0);
+        setMobileView('matchmaking');
+      }
     });
 
     socket.on('room:state', (nextRoom: RoomSnapshot) => {
       snapshotTimeRef.current = Date.now();
       setNowMs(Date.now());
+      setSearching(false);
+      setPlayMode('online');
       setRoom(nextRoom);
       setSelectedGame(nextRoom.gameType);
-      setMobileTab('match');
+      setMobileView('arena');
       setBannerError(null);
 
       if (nextRoom.moves.length > prevMoveCountRef.current) {
         const last = nextRoom.moves[nextRoom.moves.length - 1];
-        if (nextRoom.chess?.inCheck) {
-          playBoardSound('check', soundEnabled);
-        } else if (last?.captured) {
-          playBoardSound('capture', soundEnabled);
-        } else {
-          playBoardSound('move', soundEnabled);
-        }
+        if (nextRoom.chess?.inCheck) playBoardSound('check', soundEnabled);
+        else if (last?.captured) playBoardSound('capture', soundEnabled);
+        else playBoardSound('move', soundEnabled);
       }
       prevMoveCountRef.current = nextRoom.moves.length;
+    });
+
+    socket.on('game:emote', (ev: EmoteEvent) => {
+      if (!emotesMuted) setActiveEmote(ev);
     });
 
     socket.on('app:error', (payload: { code: string }) => {
@@ -263,48 +311,66 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [token, initialRoomCode, soundEnabled, tr]);
+  }, [token, initialRoomCode, soundEnabled, emotesMuted, tr]);
 
-  // Fetch leaderboard when Ranking view is active
   useEffect(() => {
-    if (mobileTab !== 'ranking' && !rankingModalOpen) return;
-    let cancelled = false;
+    if (!activeEmote) return;
+    const id = setTimeout(() => setActiveEmote(null), 2800);
+    return () => clearTimeout(id);
+  }, [activeEmote]);
+
+  const loadLeaderboard = useCallback(() => {
     fetch(`${getApiUrl()}/api/leaderboard?game=${rankingGame}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { players?: UserProfile[] } | null) => {
-        if (!cancelled && data?.players) setLeaderboard(data.players);
+        if (data?.players) setLeaderboard(data.players);
       })
       .catch(() => null);
-    return () => {
-      cancelled = true;
-    };
-  }, [mobileTab, rankingModalOpen, rankingGame]);
+  }, [rankingGame]);
 
-  // Smooth local clock tick
+  useEffect(() => {
+    if (mobileView !== 'ranking' && !rankingModalOpen) return;
+    loadLeaderboard();
+  }, [mobileView, rankingModalOpen, loadLeaderboard]);
+
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 250);
     return () => clearInterval(id);
   }, []);
 
-  const previewChess = useMemo(() => createChessState(), []);
-  const previewShashka = useMemo(() => createShashkaState('uzbekistan_ru'), []);
+  useEffect(() => {
+    if (!searching) return;
+    const id = setInterval(() => setSearchSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [searching]);
 
-  const activeGameType = room?.gameType ?? selectedGame;
-  const myColor: PlayerColor | null = useMemo(() => {
-    if (!room || !user) return null;
-    if (room.white?.id === user.id) return 'w';
-    if (room.black?.id === user.id) return 'b';
-    return null;
-  }, [room, user]);
+  const activeGameType = playMode === 'online' && room ? room.gameType : selectedGame;
+  const myColor: PlayerColor = useMemo(() => {
+    if (playMode === 'online' && room && user) {
+      return room.black?.id === user.id ? 'b' : 'w';
+    }
+    return 'w';
+  }, [playMode, room, user]);
 
-  const orientation: PlayerColor = useMemo(() => {
-    const base: PlayerColor = myColor ?? 'w';
-    if (!flipped) return base;
-    return base === 'w' ? 'b' : 'w';
-  }, [myColor, flipped]);
+  const orientation: PlayerColor = flipped ? (myColor === 'w' ? 'b' : 'w') : myColor;
+
+  const activeTurn: PlayerColor = useMemo(() => {
+    if (playMode === 'online' && room) return room.turn;
+    return activeGameType === 'shashka' ? localShashka.turn : localChess.turn;
+  }, [playMode, room, activeGameType, localShashka.turn, localChess.turn]);
+
+  const activeStatus: GameStatus = useMemo(() => {
+    if (playMode === 'online' && room) return room.status;
+    return activeGameType === 'shashka' ? localShashka.status : localChess.status;
+  }, [playMode, room, activeGameType, localShashka.status, localChess.status]);
+
+  const activeMoves: MoveRecord[] = useMemo(() => {
+    if (playMode === 'online' && room) return room.moves;
+    return activeGameType === 'shashka' ? localShashka.moves : localChess.moves;
+  }, [playMode, room, activeGameType, localShashka.moves, localChess.moves]);
 
   const { liveWhiteMs, liveBlackMs } = useMemo(() => {
-    if (!room) return { liveWhiteMs: 180_000, liveBlackMs: 180_000 };
+    if (playMode !== 'online' || !room) return { liveWhiteMs: 300_000, liveBlackMs: 300_000 };
     let w = room.whiteTimeMs;
     let b = room.blackTimeMs;
     if (room.status === 'active' && room.mode !== 'bot' && room.moves.length > 0) {
@@ -313,42 +379,40 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
       else b = Math.max(0, b - elapsed);
     }
     return { liveWhiteMs: w, liveBlackMs: b };
-  }, [room, nowMs]);
+  }, [playMode, room, nowMs]);
 
-  const canInteract = Boolean(
-    room && room.status === 'active' && myColor !== null && room.turn === myColor
-  );
+  const canInteract =
+    activeStatus === 'active' &&
+    activeTurn === myColor &&
+    !botThinking &&
+    (playMode === 'bot' || room !== null);
 
   const shashkaHint = useMemo(() => {
-    if (!room || room.gameType !== 'shashka' || room.status !== 'active' || !room.shashka) return null;
-    if (myColor !== room.turn) return null;
-    if (room.shashka.chainSquare) return tr('multiJumpHint');
-    const legal = getLegalShashkaSteps({
-      variant: 'uzbekistan_ru',
-      board: room.shashka.board,
-      turn: room.turn,
-      chainSquare: room.shashka.chainSquare,
-      pendingCaptures: room.shashka.pendingCaptures,
-      damkaQuietPlies: 0,
-      historyCounts: {},
-      moves: [],
-      status: 'active'
-    });
-    if (legal.some((s) => s.isCapture)) return tr('mustCaptureHint');
+    if (activeGameType !== 'shashka' || activeStatus !== 'active' || activeTurn !== myColor) return null;
+    const st =
+      playMode === 'online' && room?.shashka
+        ? {
+            variant: 'uzbekistan_ru' as const,
+            board: room.shashka.board,
+            turn: room.turn,
+            chainSquare: room.shashka.chainSquare,
+            pendingCaptures: room.shashka.pendingCaptures,
+            damkaQuietPlies: 0,
+            historyCounts: {},
+            moves: [],
+            status: 'active' as const
+          }
+        : localShashka;
+    if (st.chainSquare) return tr('multiJumpHint');
+    if (getLegalShashkaSteps(st).some((s) => s.isCapture)) return tr('mustCaptureHint');
     return null;
-  }, [room, myColor, tr]);
+  }, [activeGameType, activeStatus, activeTurn, myColor, playMode, room, localShashka, tr]);
 
-  const handleFindMatch = () => {
-    if (!socketRef.current) return;
-    if (ranked && user?.isGuest) {
-      setBannerError(tr('rankedRequiresLogin'));
-      setAuthModalOpen(true);
-      return;
-    }
-    socketRef.current.emit('queue:join', {
+  const handlePlayOnline = () => {
+    socketRef.current?.emit('queue:join', {
       gameType: selectedGame,
       timeControlId: selectedTc,
-      ranked
+      ranked: user?.isGuest === false
     });
   };
 
@@ -359,29 +423,98 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
     });
   };
 
-  const handleStartBot = () => {
-    socketRef.current?.emit('room:create_bot', {
-      gameType: selectedGame,
-      difficulty: botDiff,
-      timeControlId: selectedTc
-    });
-  };
-
   const handleJoinCode = () => {
     const clean = joinCodeInput.trim().toUpperCase();
     if (!clean) return;
     socketRef.current?.emit('room:join', { code: clean });
   };
 
+  const handleStartBot = () => {
+    setPlayMode('bot');
+    setRoom(null);
+    setFlipped(false);
+    setLocalShashka(createShashkaState('uzbekistan_ru'));
+    setLocalChess(createChessState());
+    setShashkaUndo([]);
+    setChessUndo([]);
+    setMobileView('arena');
+  };
+
+  const handleUndoBot = () => {
+    if (playMode !== 'bot' || botThinking) return;
+    if (activeGameType === 'shashka' && shashkaUndo.length > 0) {
+      setLocalShashka(shashkaUndo[shashkaUndo.length - 1]);
+      setShashkaUndo((u) => u.slice(0, -1));
+    } else if (activeGameType === 'chess' && chessUndo.length > 0) {
+      setLocalChess(chessUndo[chessUndo.length - 1]);
+      setChessUndo((u) => u.slice(0, -1));
+    }
+  };
+
+  const triggerBotTurn = async (nextShashka?: ShashkaState, nextChess?: ChessState) => {
+    setBotThinking(true);
+    await new Promise((r) => setTimeout(r, 320));
+    if (activeGameType === 'shashka' && nextShashka && nextShashka.status === 'active') {
+      const steps = chooseShashkaBotTurn(nextShashka, botDiff);
+      if (steps) {
+        let cur = nextShashka;
+        for (let i = 0; i < steps.length; i++) {
+          const applied = applyShashkaStep(cur, steps[i].from, steps[i].to);
+          if (!applied) break;
+          cur = applied.state;
+          setLocalShashka(cur);
+          playBoardSound(applied.captured ? 'capture' : 'move', soundEnabled);
+          if (i < steps.length - 1) await new Promise((r) => setTimeout(r, 240));
+        }
+      }
+    } else if (activeGameType === 'chess' && nextChess && nextChess.status === 'active') {
+      const mv = chooseChessBotMove(nextChess.fen, botDiff);
+      if (mv) {
+        const applied = applyChessMove(nextChess, mv.from, mv.to, mv.promotion);
+        if (applied) {
+          setLocalChess(applied.state);
+          playBoardSound(applied.state.inCheck ? 'check' : applied.captured ? 'capture' : 'move', soundEnabled);
+        }
+      }
+    }
+    setBotThinking(false);
+  };
+
   const handleMove = (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => {
-    if (!room) return;
-    socketRef.current?.emit('game:move', { roomId: room.roomId, from, to, promotion });
+    if (playMode === 'online' && room) {
+      socketRef.current?.emit('game:move', { roomId: room.roomId, from, to, promotion });
+      return;
+    }
+    if (activeGameType === 'shashka') {
+      if (!localShashka.chainSquare) setShashkaUndo((u) => [...u.slice(-19), localShashka]);
+      const res = applyShashkaStep(localShashka, from, to);
+      if (!res) return;
+      setLocalShashka(res.state);
+      playBoardSound(res.captured ? 'capture' : 'move', soundEnabled);
+      if (res.turnEnded && res.state.status === 'active') {
+        void triggerBotTurn(res.state, undefined);
+      }
+    } else {
+      setChessUndo((u) => [...u.slice(-19), localChess]);
+      const res = applyChessMove(localChess, from, to, promotion);
+      if (!res) return;
+      setLocalChess(res.state);
+      playBoardSound(res.state.inCheck ? 'check' : res.captured ? 'capture' : 'move', soundEnabled);
+      if (res.state.status === 'active') {
+        void triggerBotTurn(undefined, res.state);
+      }
+    }
+  };
+
+  const sendEmote = (emote: string) => {
+    if (room) socketRef.current?.emit('game:emote', { roomId: room.roomId, emote });
+    setActiveEmote({ fromColor: myColor, emote });
+    setEmoteMenuOpen(false);
   };
 
   const copyInviteLink = async () => {
     if (!room || typeof window === 'undefined') return;
-    const url = `${window.location.origin}/play/${room.code}`;
-    await navigator.clipboard.writeText(url);
+    await navigator.clipboard.writeText(`${window.location.origin}/play/${room.code}`);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };
@@ -413,7 +546,6 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
       setAuthError(data.error ?? 'Authentication failed');
       return;
     }
-
     localStorage.setItem('cso_token', data.token);
     setToken(data.token);
     setUser(data.user);
@@ -428,7 +560,6 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
       localStorage.setItem('cso_token', data.token);
       setToken(data.token);
       setUser(data.user);
-      setRanked(false);
     }
   };
 
@@ -436,52 +567,38 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
   const bottomSeat = orientation === 'w' ? room?.white : room?.black;
   const topClock = orientation === 'w' ? liveBlackMs : liveWhiteMs;
   const bottomClock = orientation === 'w' ? liveWhiteMs : liveBlackMs;
-  const topActive = room?.status === 'active' && room.turn !== orientation;
-  const bottomActive = room?.status === 'active' && room.turn === orientation;
-
-  const statusText = useMemo(() => {
-    if (!room) return null;
-    if (room.status === 'waiting') return tr('waitingForFriend');
-    if (room.status === 'active') {
-      if (room.mode === 'bot' && myColor !== room.turn) return tr('botThinking');
-      return myColor === room.turn ? tr('yourTurn') : tr('opponentTurn');
-    }
-    const base =
-      room.status === 'white_wins'
-        ? tr('whiteWins')
-        : room.status === 'black_wins'
-          ? tr('blackWins')
-          : tr('draw');
-    const reasonKey = room.endReason ? (`reason_${room.endReason}` as TranslationKey) : null;
-    return reasonKey ? `${base} — ${tr(reasonKey)}` : base;
-  }, [room, myColor, tr]);
+  const topActive = activeStatus === 'active' && activeTurn !== orientation;
+  const bottomActive = activeStatus === 'active' && activeTurn === orientation;
+  const topReconnectSec = topSeat?.reconnectDeadlineAt
+    ? Math.max(0, Math.ceil((topSeat.reconnectDeadlineAt - nowMs) / 1000))
+    : null;
+  const myEloDelta = myColor === 'w' ? room?.eloDeltaWhite : room?.eloDeltaBlack;
 
   return (
-    <div className="min-h-screen flex flex-col text-[var(--sky-text)]">
-      {/* Top Sky Azure Header */}
-      <header className="border-b border-[var(--sky-border)] bg-[var(--sky-nav)] backdrop-blur-md sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl sky-btn flex items-center justify-center shrink-0">
-              <Crown className="w-5 h-5" />
+    <div className="min-h-screen flex flex-col text-[var(--club-text)]">
+      {/* Desktop Header (Always on lg+) / Mobile Top Banner ONLY on Home! */}
+      <header
+        className={`border-b border-[var(--club-border)] bg-[var(--club-dock)] backdrop-blur-md sticky top-0 z-30 ${
+          mobileView === 'home' ? 'block' : 'hidden lg:block'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl btn-emerald flex items-center justify-center font-black text-base shrink-0">
+              ♞
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-extrabold tracking-tight text-[var(--sky-text)] truncate">
-                {tr('appName')}
-              </h1>
-              <p className="hidden md:block text-[11px] font-medium text-[var(--sky-muted)] truncate">{tr('tagline')}</p>
+              <h1 className="text-sm sm:text-base font-extrabold tracking-tight truncate">{tr('appName')}</h1>
+              <p className="text-xs font-semibold text-[var(--club-muted)] truncate">{tr('tagline')}</p>
             </div>
           </div>
 
-          {/* Game Switcher Tabs */}
-          <nav className="hidden sm:flex items-center gap-1 bg-[var(--sky-surface-alt)] p-1 rounded-xl border border-[var(--sky-border)]">
+          <nav className="hidden lg:flex items-center gap-1 bg-[var(--club-surface-alt)] p-1 rounded-xl border border-[var(--club-border)]">
             <button
               type="button"
               onClick={() => setSelectedGame('shashka')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                activeGameType === 'shashka'
-                  ? 'bg-[var(--sky-surface)] text-[var(--sky-primary-solid)] shadow-xs'
-                  : 'text-[var(--sky-muted)] hover:text-[var(--sky-text)]'
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                activeGameType === 'shashka' ? 'bg-[var(--club-emerald)] text-white' : 'text-[var(--club-muted)]'
               }`}
             >
               {tr('navShashka')}
@@ -489,10 +606,8 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
             <button
               type="button"
               onClick={() => setSelectedGame('chess')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                activeGameType === 'chess'
-                  ? 'bg-[var(--sky-surface)] text-[var(--sky-primary-solid)] shadow-xs'
-                  : 'text-[var(--sky-muted)] hover:text-[var(--sky-text)]'
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                activeGameType === 'chess' ? 'bg-[var(--club-emerald)] text-white' : 'text-[var(--club-muted)]'
               }`}
             >
               {tr('navChess')}
@@ -500,412 +615,391 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
             <button
               type="button"
               onClick={() => setRankingModalOpen(true)}
-              className="hidden lg:inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-bold text-[var(--sky-muted)] hover:text-[var(--sky-text)] cursor-pointer"
+              className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg text-xs font-extrabold text-[var(--club-muted)] hover:text-[var(--club-text)] cursor-pointer"
             >
-              <Trophy className="w-3.5 h-3.5 text-[var(--sky-primary-solid)]" />
+              <Trophy className="w-3.5 h-3.5 text-[var(--club-amber)]" />
               {tr('navRanking')}
             </button>
           </nav>
 
-          {/* Right Controls: Day/Night, Language, Sound, Account */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="px-2.5 py-1 rounded-xl bg-[var(--club-amber-soft)] border border-[var(--club-amber)] text-xs font-extrabold tabular-nums text-[var(--club-amber)]">
+              ♛ {selectedGame === 'chess' ? user?.eloChess ?? 1200 : user?.eloShashka ?? 1200}
+            </span>
             <button
               type="button"
               onClick={toggleTheme}
-              title="Day / Night"
-              className="p-2 rounded-xl bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] text-[var(--sky-primary-solid)] cursor-pointer"
+              title={tr('appearance')}
+              className="p-2 rounded-xl bg-[var(--club-surface-alt)] border border-[var(--club-border)] text-[var(--club-emerald-text)] cursor-pointer"
             >
-              {isNight ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {isNight ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
-
-            <div className="flex items-center gap-1.5 bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] rounded-xl px-2.5 py-1.5">
-              <Globe className="w-3.5 h-3.5 text-[var(--sky-primary-solid)]" />
+            <div className="hidden sm:flex items-center gap-1.5 bg-[var(--club-surface-alt)] border border-[var(--club-border)] rounded-xl px-2.5 py-1.5">
+              <Globe className="w-3.5 h-3.5 text-[var(--club-emerald-text)]" />
               <select
                 value={locale}
                 onChange={(e) => changeLocale(e.target.value as Locale)}
-                aria-label="Language"
-                className="bg-transparent text-xs font-semibold text-[var(--sky-text)] focus:outline-none cursor-pointer"
+                className="bg-transparent text-xs font-bold focus:outline-none cursor-pointer"
               >
                 {SUPPORTED_LOCALES.map((loc) => (
-                  <option key={loc.code} value={loc.code} className="bg-[var(--sky-surface)] text-[var(--sky-text)]">
+                  <option key={loc.code} value={loc.code} className="bg-[var(--club-surface-alt)]">
                     {loc.nativeName}
                   </option>
                 ))}
               </select>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setSoundEnabled((s) => !s)}
-              title={tr('sound')}
-              className="hidden sm:inline-flex p-2 rounded-xl bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] text-[var(--sky-muted)] cursor-pointer"
-            >
-              {soundEnabled ? <Volume2 className="w-4 h-4 text-[var(--sky-primary-solid)]" /> : <VolumeX className="w-4 h-4" />}
-            </button>
-
-            {user?.isGuest ? (
+            {user?.isGuest !== false ? (
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--sky-accent-soft)] border border-[var(--sky-primary-solid)]/30 text-xs font-bold text-[var(--sky-accent-text)] cursor-pointer"
+                className="hidden sm:inline-flex btn-indigo px-3.5 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap cursor-pointer"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">{user.username}</span>
-                <span>{tr('signIn')}</span>
+                {tr('logIn')}
               </button>
             ) : (
-              <div className="flex items-center gap-1.5">
-                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--sky-accent-soft)] border border-[var(--sky-primary-solid)]/30 text-xs font-bold text-[var(--sky-accent-text)]">
-                  <User className="w-3.5 h-3.5" />
-                  <span>{user?.username}</span>
-                  <span className="tabular-nums">
-                    ({selectedGame === 'chess' ? user?.eloChess : user?.eloShashka})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={signOutToGuest}
-                  title={tr('signOut')}
-                  className="p-2 rounded-xl bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] text-[var(--sky-muted)] cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={signOutToGuest}
+                className="hidden sm:inline-flex p-2 rounded-xl bg-[var(--club-surface-alt)] border border-[var(--club-border)] cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             )}
           </div>
         </div>
       </header>
 
-      {/* Main 3-Column Grandmaster Workspace (Desktop) + 4-Tab Flow (Mobile) */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 pt-4 pb-24 lg:py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left Column: Players, Clocks & Match Launcher */}
-        <section className={`lg:col-span-3 space-y-3 order-2 lg:order-1 ${mobileTab === 'home' || mobileTab === 'match' ? 'block' : 'hidden lg:block'}`}>
-          {/* Player Cards (when in a room) */}
-          {room ? (
-            <div className={`space-y-2.5 ${mobileTab === 'match' ? 'block' : 'hidden lg:block'}`}>
-              {/* Top Opponent Card */}
-              <div
-                className={`rounded-xl p-3.5 bg-[var(--sky-surface)] border transition ${
-                  topActive ? 'border-[var(--sky-primary-solid)] shadow-[0_0_18px_rgba(212,175,55,0.12)]' : 'border-[var(--sky-border)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[var(--sky-surface-alt)] border border-[var(--sky-primary-solid)] flex items-center justify-center font-semibold text-sm text-[var(--sky-text)] font-bold shrink-0">
-                      {(topSeat?.username ?? '?')[0]}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">
-                        {topSeat ? topSeat.username : tr('waitingForFriend')}
-                      </div>
-                      <div className="text-xs text-[var(--sky-muted)] tabular-nums">
-                        {topSeat ? `ELO ${topSeat.rating}` : `${tr('shareCode')}: ${room.code}`}
-                      </div>
-                    </div>
+      {/* Main Content */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-2 sm:px-4 pt-3 pb-24 lg:py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left Column: Match Launcher (Home on mobile, always on desktop) */}
+        <section className={`lg:col-span-3 space-y-3 order-2 lg:order-1 ${mobileView === 'home' ? 'block' : 'hidden lg:block'}`}>
+          {/* Game Cards */}
+          <div className="grid grid-cols-2 gap-2.5">
+            {(['shashka', 'chess'] as const).map((g) => {
+              const on = selectedGame === g;
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setSelectedGame(g)}
+                  className={`text-left rounded-2xl p-3 bg-[var(--club-surface)] border-2 transition cursor-pointer ${
+                    on ? 'border-[var(--club-emerald)] shadow-md' : 'border-[var(--club-border)]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="px-2 py-0.5 rounded-lg text-xs font-extrabold bg-[var(--club-surface-alt)]">
+                      {g === 'shashka' ? '8×8' : 'FIDE'}
+                    </span>
+                    {on && (
+                      <span className="px-2 py-0.5 rounded-lg text-xs font-extrabold bg-[var(--club-emerald)] text-white">
+                        {tr('activeBadge')}
+                      </span>
+                    )}
                   </div>
-                  <div className="text-lg font-mono font-semibold tabular-nums px-2.5 py-1 rounded-lg bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] text-[var(--sky-text)] font-bold">
-                    {formatClock(topClock)}
+                  <div className="text-sm font-black mt-2">{g === 'shashka' ? tr('navShashka') : tr('navChess')}</div>
+                  <div className="text-xs font-semibold text-[var(--club-muted)]">
+                    {g === 'shashka' ? 'Uzbekistan' : 'Standard'}
                   </div>
-                </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Play Online Card + Optional Time Control */}
+          <div className="rounded-2xl p-3.5 bg-[var(--club-surface)] border border-[var(--club-border)] space-y-2.5">
+            <button
+              type="button"
+              onClick={handlePlayOnline}
+              className="w-full btn-emerald rounded-xl py-3 px-4 flex items-center justify-between cursor-pointer"
+            >
+              <div className="text-left">
+                <div className="text-sm font-black">{tr('findMatch')}</div>
+                <div className="text-xs font-semibold opacity-90">{tr('livePvpDesc')}</div>
               </div>
-
-              {/* Bottom Self Card */}
-              <div
-                className={`rounded-xl p-3.5 bg-[var(--sky-surface)] border transition ${
-                  bottomActive ? 'border-[var(--sky-primary-solid)] shadow-[0_0_18px_rgba(212,175,55,0.12)]' : 'border-[var(--sky-border)]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[var(--sky-accent-soft)] border border-[var(--sky-primary-solid)] flex items-center justify-center font-semibold text-sm text-[var(--sky-text)] font-bold shrink-0">
-                      {(bottomSeat?.username ?? '?')[0]}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">{bottomSeat?.username ?? tr('guestLabel')}</div>
-                      <div className="text-xs text-[var(--sky-muted)] tabular-nums">
-                        {bottomSeat ? `ELO ${bottomSeat.rating}` : ''}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-lg font-mono font-semibold tabular-nums px-2.5 py-1 rounded-lg bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] text-[var(--sky-text)] font-bold">
-                    {formatClock(bottomClock)}
-                  </div>
-                </div>
-              </div>
-
-              {/* Friend Invite Share Card when waiting */}
-              {room.mode === 'friend' && room.status === 'waiting' && (
-                <div className="rounded-xl p-3.5 bg-[var(--sky-accent-soft)] border border-[var(--sky-primary-solid)] space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-[var(--sky-muted)]">{tr('shareCode')}</span>
-                    <span className="font-mono font-bold tracking-widest text-sm text-[var(--sky-text)] font-bold">{room.code}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={copyInviteLink}
-                    className="w-full sky-btn rounded-lg py-2 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedLink ? tr('linkCopied') : tr('copyLink')}
-                  </button>
-                </div>
-              )}
+              <Play className="w-5 h-5 fill-current" />
+            </button>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { id: '3+2', label: '3+2' },
+                { id: '5+0', label: '5 min' },
+                { id: '10+0', label: '10 min' }
+              ].map((tc) => (
+                <button
+                  key={tc.id}
+                  type="button"
+                  onClick={() => setSelectedTc(tc.id)}
+                  className={`py-1.5 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                    selectedTc === tc.id
+                      ? 'bg-[var(--club-emerald-soft)] border-[var(--club-emerald)] text-[var(--club-emerald-text)]'
+                      : 'bg-[var(--club-surface-alt)] border-[var(--club-border)] text-[var(--club-muted)]'
+                  }`}
+                >
+                  {tc.label}
+                </button>
+              ))}
             </div>
-          ) : null}
+          </div>
 
-          {/* Match Setup Panel (Home tab on mobile, always visible on desktop) */}
-          <div className={`rounded-xl p-4 bg-[var(--sky-surface)] border border-[var(--sky-border)] space-y-3.5 ${mobileTab === 'home' ? 'block' : 'hidden lg:block'}`}>
-            {/* Mobile game switcher */}
-            <div className="grid grid-cols-2 gap-1.5 sm:hidden">
-              <button
-                type="button"
-                onClick={() => setSelectedGame('shashka')}
-                className={`py-2 rounded-lg text-xs font-medium cursor-pointer ${
-                  selectedGame === 'shashka' ? 'sky-btn' : 'bg-[var(--sky-surface-alt)] text-[var(--sky-text)]'
-                }`}
-              >
-                {tr('navShashka')}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedGame('chess')}
-                className={`py-2 rounded-lg text-xs font-medium cursor-pointer ${
-                  selectedGame === 'chess' ? 'sky-btn' : 'bg-[var(--sky-surface-alt)] text-[var(--sky-text)]'
-                }`}
-              >
-                {tr('navChess')}
-              </button>
-            </div>
+          {/* With Friend & Vs Bot AI */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={handleCreateFriendRoom}
+              className="btn-indigo rounded-2xl p-3 text-left cursor-pointer"
+            >
+              <div className="text-sm font-black">{tr('modeFriend')}</div>
+              <div className="text-xs font-semibold opacity-90 mt-0.5">{tr('withFriendDesc')}</div>
+            </button>
 
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--sky-accent-text)]">
-                {selectedGame === 'shashka' ? tr('gameShashka') : tr('gameChess')}
-              </span>
-              <div className="flex items-center gap-1">
-                {TIME_CONTROLS.map((tc) => (
+            <div className="rounded-2xl p-3 bg-[var(--club-surface)] border border-[var(--club-border)] space-y-2">
+              <button type="button" onClick={handleStartBot} className="w-full text-left cursor-pointer">
+                <div className="text-sm font-black">{tr('modeBot')}</div>
+                <div className="text-xs font-semibold text-[var(--club-muted)]">{tr('offline3Levels')}</div>
+              </button>
+              <div className="grid grid-cols-3 gap-1">
+                {(['easy', 'medium', 'hard'] as const).map((d) => (
                   <button
-                    key={tc.id}
+                    key={d}
                     type="button"
-                    onClick={() => setSelectedTc(tc.id)}
-                    className={`px-2 py-1 rounded text-[11px] font-mono cursor-pointer ${
-                      selectedTc === tc.id
-                        ? 'bg-[var(--sky-accent-soft)] text-[var(--sky-text)] font-bold border border-[var(--sky-primary-solid)]'
-                        : 'bg-[var(--sky-surface-alt)] text-[var(--sky-muted)]'
+                    onClick={() => setBotDiff(d)}
+                    className={`py-1 rounded text-xs font-bold border cursor-pointer ${
+                      botDiff === d
+                        ? 'bg-[var(--club-emerald-soft)] border-[var(--club-emerald)] text-[var(--club-emerald-text)]'
+                        : 'bg-[var(--club-surface-alt)] border-[var(--club-border)] text-[var(--club-muted)]'
                     }`}
                   >
-                    {tc.label}
+                    {d === 'easy' ? tr('difficultyEasy') : d === 'medium' ? 'Med' : tr('difficultyHard')}
                   </button>
                 ))}
               </div>
             </div>
+          </div>
 
-            {/* Online PvP */}
-            <div className="space-y-2 pt-1 border-t border-[var(--sky-border)]">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[var(--sky-text)] flex items-center gap-1.5 font-medium">
-                  <Swords className="w-3.5 h-3.5 text-[var(--sky-primary-solid)]" />
-                  {tr('modeOnline')}
-                </span>
-                <label className="flex items-center gap-1.5 text-[11px] text-[var(--sky-muted)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={ranked}
-                    onChange={(e) => setRanked(e.target.checked)}
-                    className="accent-[var(--sky-primary-solid)]"
-                  />
-                  {ranked ? tr('ranked') : tr('casual')}
-                </label>
-              </div>
-              {searching ? (
-                <button
-                  type="button"
-                  onClick={() => socketRef.current?.emit('queue:leave')}
-                  className="w-full py-2.5 rounded-lg bg-red-950/60 border border-red-500/40 text-xs font-semibold text-red-200 cursor-pointer"
-                >
-                  {tr('searchingMatch')} ({tr('cancelSearch')})
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleFindMatch}
-                  className="w-full sky-btn py-2.5 rounded-lg text-xs font-semibold cursor-pointer"
-                >
-                  {tr('findMatch')}
-                </button>
-              )}
-            </div>
-
-            {/* Friend Invite Link */}
-            <div className="space-y-2 pt-2 border-t border-[var(--sky-border)]">
-              <button
-                type="button"
-                onClick={handleCreateFriendRoom}
-                className="w-full py-2 rounded-lg bg-[var(--sky-surface-alt)] hover:bg-[var(--sky-accent-soft)] border border-[var(--sky-primary-solid)] text-xs font-medium text-[var(--sky-text)] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Link2 className="w-3.5 h-3.5 text-[var(--sky-primary-solid)]" />
-                {tr('createFriendLink')}
-              </button>
-              <div className="flex gap-1.5">
-                <input
-                  value={joinCodeInput}
-                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                  placeholder={tr('joinByCode')}
-                  className="flex-1 min-w-0 bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] rounded-lg px-2.5 py-1.5 text-xs font-mono uppercase focus:outline-none focus:border-[var(--sky-primary-solid)]"
-                />
-                <button
-                  type="button"
-                  onClick={handleJoinCode}
-                  className="px-3 py-1.5 rounded-lg bg-[var(--sky-surface-alt)] hover:bg-[#313c54] text-xs font-medium cursor-pointer"
-                >
-                  {tr('join')}
-                </button>
-              </div>
-            </div>
-
-            {/* Play vs Bot */}
-            <div className="space-y-2 pt-2 border-t border-[var(--sky-border)]">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[var(--sky-text)] flex items-center gap-1.5 font-medium">
-                  <Bot className="w-3.5 h-3.5 text-[var(--sky-primary-solid)]" />
-                  {tr('modeBot')}
-                </span>
-                <div className="flex gap-1">
-                  {(['easy', 'medium', 'hard'] as const).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setBotDiff(d)}
-                      className={`px-2 py-0.5 rounded text-[11px] cursor-pointer ${
-                        botDiff === d
-                          ? 'bg-[var(--sky-accent-soft)] text-[var(--sky-text)] font-bold border border-[var(--sky-primary-solid)]'
-                          : 'bg-[var(--sky-surface-alt)] text-[var(--sky-muted)]'
-                      }`}
-                    >
-                      {d === 'easy'
-                        ? tr('difficultyEasy')
-                        : d === 'medium'
-                          ? tr('difficultyMedium')
-                          : tr('difficultyHard')}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleStartBot}
-                className="w-full py-2 rounded-lg bg-[var(--sky-surface-alt)] hover:bg-[var(--sky-accent-soft)] border border-[var(--sky-border)] text-xs font-medium text-[var(--sky-text)] cursor-pointer"
-              >
-                {tr('startBotGame')}
-              </button>
-            </div>
+          {/* Interactive Room Code Join Box */}
+          <div className="rounded-2xl p-2 bg-[var(--club-surface)] border border-[var(--club-border)] flex items-center gap-2">
+            <input
+              value={joinCodeInput}
+              onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+              placeholder={`${tr('enterRoomCode')}: A7K9P2`}
+              className="flex-1 min-w-0 bg-[var(--club-surface-alt)] border border-[var(--club-border)] rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase focus:outline-none focus:border-[var(--club-emerald)]"
+            />
+            <button
+              type="button"
+              onClick={handleJoinCode}
+              className="btn-amber px-4 py-2 rounded-xl text-xs font-black cursor-pointer"
+            >
+              {tr('join')}
+            </button>
           </div>
 
           {bannerError && (
-            <div className="rounded-xl p-3 bg-amber-950/50 border border-amber-500/40 text-xs text-amber-200">
+            <div className="rounded-xl p-3 bg-amber-500/15 border border-amber-500/40 text-xs font-semibold">
               {bannerError}
             </div>
           )}
         </section>
 
-        {/* Center Column: Realistic Marble & Obsidian Board */}
-        <section className={`lg:col-span-6 flex-col items-center order-1 lg:order-2 ${mobileTab === 'match' ? 'flex' : 'hidden lg:flex'}`}>
-          <div className="w-full max-w-[540px] space-y-2.5">
-            {statusText && (
-              <div className="flex items-center justify-between px-3.5 py-2 rounded-xl bg-[var(--sky-surface)] border border-[var(--sky-border)] text-xs">
-                <span className="font-medium text-[var(--sky-text)] font-bold">{statusText}</span>
-                {shashkaHint && (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-300 font-medium">
-                    {shashkaHint}
-                  </span>
-                )}
+        {/* Matchmaking Screen (Mobile centered VS screen) */}
+        {mobileView === 'matchmaking' && (
+          <section className="lg:hidden flex flex-col items-center justify-center min-h-[75vh] px-4 space-y-5">
+            <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-[var(--club-emerald-soft)] border border-[var(--club-emerald)] text-[var(--club-emerald-text)]">
+              {selectedGame === 'shashka' ? 'UZBEKISTAN SHASHKA' : 'CLASSIC CHESS'}
+            </span>
+            <div className="flex items-center gap-2 text-lg font-black font-mono">
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--club-emerald)] animate-pulse" />
+              <span>
+                {tr('matchingOpponent')} 0:{String(searchSec).padStart(2, '0')}
+              </span>
+            </div>
+            <div className="w-full max-w-sm rounded-3xl p-5 bg-[var(--club-surface)] border border-[var(--club-border)] grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
+              <div className="space-y-1.5">
+                <div className="w-16 h-16 mx-auto rounded-2xl btn-emerald flex items-center justify-center text-xl font-black">
+                  {(user?.username ?? 'Y')[0]}
+                </div>
+                <div className="text-xs font-extrabold truncate">{user?.username ?? 'You'}</div>
+                <div className="text-xs font-mono text-[var(--club-emerald-text)]">
+                  {selectedGame === 'chess' ? user?.eloChess ?? 1200 : user?.eloShashka ?? 1200} ELO
+                </div>
               </div>
-            )}
+              <div className="w-10 h-10 rounded-full bg-[var(--club-amber-soft)] border border-[var(--club-amber)] flex items-center justify-center text-xs font-black text-[var(--club-amber)]">
+                VS
+              </div>
+              <div className="space-y-1.5">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-[var(--club-surface-alt)] border-2 border-dashed border-[var(--club-border)] flex items-center justify-center text-xl font-black animate-pulse">
+                  ?
+                </div>
+                <div className="text-xs font-bold text-[var(--club-muted)]">{tr('searchingMatch')}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                socketRef.current?.emit('queue:leave');
+                setSearching(false);
+                setMobileView('home');
+              }}
+              className="px-6 py-2.5 rounded-xl bg-[var(--club-surface)] border border-[var(--club-border)] text-xs font-extrabold cursor-pointer"
+            >
+              {tr('cancelSearch')}
+            </button>
+          </section>
+        )}
 
+        {/* Center Column: Match Arena (No Top Banner on mobile!) */}
+        <section
+          className={`lg:col-span-6 flex-col items-center order-1 lg:order-2 ${
+            mobileView === 'arena' ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
+          <div className="w-full max-w-[540px] space-y-2">
+            {/* Opponent Player Card */}
+            <div
+              className={`rounded-2xl px-3.5 py-2.5 bg-[var(--club-surface)] border-2 flex items-center justify-between transition ${
+                topReconnectSec !== null
+                  ? 'border-[var(--club-amber)]'
+                  : topActive
+                    ? 'border-[var(--club-emerald)] shadow-[0_0_16px_rgba(34,160,107,0.22)]'
+                    : 'border-[var(--club-border)]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[var(--club-surface-alt)] flex items-center justify-center font-black text-xs shrink-0">
+                  {(playMode === 'online' ? topSeat?.username ?? '?' : 'B')[0]}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold truncate">
+                    {playMode === 'online'
+                      ? topSeat?.username ?? tr('waitingForFriend')
+                      : `${activeGameType === 'chess' ? 'GrandBot' : 'DamkaBot'} (${botDiff})`}
+                  </div>
+                  <div className="text-xs font-semibold text-[var(--club-muted)]">
+                    {topReconnectSec !== null
+                      ? `${tr('reconnecting')} (${topReconnectSec}s)`
+                      : `${playMode === 'online' ? topSeat?.rating ?? 1200 : botDiff === 'easy' ? 950 : botDiff === 'medium' ? 1400 : 1850} ELO`}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-xl text-sm font-mono font-black tabular-nums ${
+                  topActive ? 'bg-[var(--club-emerald)] text-white' : 'bg-[var(--club-surface-alt)]'
+                }`}
+              >
+                {formatClock(topClock)}
+              </span>
+            </div>
+
+            {/* Hints & Incoming Emote */}
+            <div className="flex items-center justify-between px-1 min-h-5">
+              <span className="text-xs font-extrabold text-[var(--club-emerald-text)]">
+                {botThinking
+                  ? tr('botThinking')
+                  : shashkaHint ?? (activeStatus === 'active' ? (activeTurn === myColor ? tr('yourTurn') : tr('opponentTurn')) : '')}
+              </span>
+              {activeEmote && (
+                <span className="px-2.5 py-0.5 rounded-lg bg-[var(--club-surface)] border border-[var(--club-emerald)] text-xs font-bold">
+                  {formatEmote(activeEmote.emote)}
+                </span>
+              )}
+            </div>
+
+            {/* Walnut & Maple Board */}
             <BoardView
               gameType={activeGameType}
               orientation={orientation}
-              turn={room?.turn ?? 'w'}
+              turn={activeTurn}
               canInteract={canInteract}
               lastMove={
-                room && room.moves.length > 0
-                  ? {
-                      from: room.moves[room.moves.length - 1].from,
-                      to: room.moves[room.moves.length - 1].to
-                    }
+                activeMoves.length > 0
+                  ? { from: activeMoves[activeMoves.length - 1].from, to: activeMoves[activeMoves.length - 1].to }
                   : null
               }
               chessFen={
                 activeGameType === 'chess'
-                  ? room?.chess?.fen ?? previewChess.fen
+                  ? playMode === 'online'
+                    ? room?.chess?.fen
+                    : localChess.fen
                   : undefined
               }
-              chessInCheck={room?.chess?.inCheck}
+              chessInCheck={
+                activeGameType === 'chess'
+                  ? playMode === 'online'
+                    ? room?.chess?.inCheck
+                    : localChess.inCheck
+                  : undefined
+              }
               shashkaState={
                 activeGameType === 'shashka'
-                  ? room?.shashka ?? {
-                      board: previewShashka.board,
-                      chainSquare: null,
-                      pendingCaptures: []
-                    }
+                  ? playMode === 'online' && room?.shashka
+                    ? room.shashka
+                    : {
+                        board: localShashka.board,
+                        chainSquare: localShashka.chainSquare,
+                        pendingCaptures: localShashka.pendingCaptures
+                      }
                   : undefined
               }
               onMove={handleMove}
             />
-          </div>
-        </section>
 
-        {/* Right Column: Moves Log & Match Controls */}
-        <section className={`lg:col-span-3 space-y-3 order-3 ${mobileTab === 'match' ? 'block' : 'hidden lg:block'}`}>
-          <div className="rounded-xl bg-[var(--sky-surface)] border border-[var(--sky-border)] p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between border-b border-[var(--sky-border)] pb-2">
-              <h2 className="text-sm font-semibold text-[var(--sky-text)] font-bold">{tr('moves')}</h2>
-              <button
-                type="button"
-                onClick={() => setFlipped((f) => !f)}
-                className="flex items-center gap-1 text-xs text-[var(--sky-muted)] hover:text-[var(--sky-text)] cursor-pointer"
+            {/* Self Card */}
+            <div
+              className={`rounded-2xl px-3.5 py-2.5 bg-[var(--club-surface)] border-2 flex items-center justify-between transition ${
+                bottomActive ? 'border-[var(--club-emerald)] shadow-[0_0_16px_rgba(34,160,107,0.22)]' : 'border-[var(--club-border)]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl btn-emerald flex items-center justify-center font-black text-xs shrink-0">
+                  {(user?.username ?? 'Y')[0]}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold truncate">{user?.username ?? 'You'}</div>
+                  <div className="text-xs font-semibold text-[var(--club-muted)]">
+                    {activeGameType === 'chess' ? user?.eloChess ?? 1200 : user?.eloShashka ?? 1200} ELO
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-xl text-sm font-mono font-black tabular-nums ${
+                  bottomActive ? 'bg-[var(--club-emerald)] text-white' : 'bg-[var(--club-surface-alt)]'
+                }`}
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                {tr('flipBoard')}
-              </button>
+                {formatClock(bottomClock)}
+              </span>
             </div>
 
-            <div className="h-56 overflow-y-auto pr-1 text-xs font-mono space-y-1">
-              {!room || room.moves.length === 0 ? (
-                <div className="text-[#64748b] font-sans py-6 text-center">{tr('noMovesYet')}</div>
-              ) : (
-                Array.from({ length: Math.ceil(room.moves.length / 2) }, (_, idx) => {
-                  const wMove = room.moves[idx * 2];
-                  const bMove = room.moves[idx * 2 + 1];
-                  return (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-[28px_1fr_1fr] gap-2 px-2 py-1 rounded bg-[var(--sky-surface-alt)] tabular-nums"
-                    >
-                      <span className="text-[#64748b]">{idx + 1}.</span>
-                      <span className="text-[var(--sky-text)] font-bold">{wMove?.notation ?? ''}</span>
-                      <span className="text-[var(--sky-text)]">{bMove?.notation ?? ''}</span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+            {/* Friend Invite Banner */}
+            {playMode === 'online' && room?.mode === 'friend' && room.status === 'waiting' && (
+              <div className="rounded-2xl p-3 bg-[var(--club-emerald-soft)] border border-[var(--club-emerald)] flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-extrabold text-[var(--club-emerald-text)]">
+                  {tr('shareCode')}: {room.code}
+                </span>
+                <button
+                  type="button"
+                  onClick={copyInviteLink}
+                  className="btn-emerald px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 cursor-pointer"
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedLink ? tr('linkCopied') : tr('copyLink')}
+                </button>
+              </div>
+            )}
 
-            {/* Draw Offer Notification */}
-            {room && room.status === 'active' && room.drawOfferBy && room.drawOfferBy !== myColor && (
-              <div className="rounded-lg p-2.5 bg-[var(--sky-accent-soft)] border border-[var(--sky-primary-solid)] space-y-2 text-xs">
-                <div className="text-[var(--sky-text)] font-bold font-medium">{tr('drawOffered')}</div>
-                <div className="grid grid-cols-2 gap-1.5">
+            {/* Draw Offer Banner */}
+            {playMode === 'online' && room?.status === 'active' && room.drawOfferBy && room.drawOfferBy !== myColor && (
+              <div className="rounded-2xl p-3 bg-[var(--club-surface)] border border-[var(--club-emerald)] flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold">{tr('drawOffered')}</span>
+                <div className="flex gap-1.5">
                   <button
                     type="button"
                     onClick={() => socketRef.current?.emit('game:draw_respond', { roomId: room.roomId, accept: true })}
-                    className="py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-[var(--sky-text)] font-medium cursor-pointer"
+                    className="btn-emerald px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer"
                   >
                     {tr('acceptDraw')}
                   </button>
                   <button
                     type="button"
                     onClick={() => socketRef.current?.emit('game:draw_respond', { roomId: room.roomId, accept: false })}
-                    className="py-1.5 rounded bg-[#252f42] text-[var(--sky-text)] font-medium cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-[var(--club-surface-alt)] text-xs font-bold cursor-pointer"
                   >
                     {tr('declineDraw')}
                   </button>
@@ -913,55 +1007,179 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
               </div>
             )}
 
-            {/* Action Buttons */}
-            {room && room.status === 'active' && myColor && (
-              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[var(--sky-border)]">
-                {room.mode !== 'bot' && (
+            {/* Post-Match Result Card */}
+            {activeStatus !== 'active' && activeStatus !== 'waiting' && (
+              <div className="rounded-2xl p-3 bg-[var(--club-surface)] border-2 border-[var(--club-emerald)] flex items-center justify-between gap-2">
+                <div className="text-sm font-black text-[var(--club-emerald-text)]">
+                  {activeStatus === 'draw'
+                    ? tr('draw')
+                    : (activeStatus === 'white_wins' && myColor === 'w') || (activeStatus === 'black_wins' && myColor === 'b')
+                      ? tr('victory')
+                      : tr('defeat')}
+                  {myEloDelta !== undefined ? ` (${myEloDelta >= 0 ? `+${myEloDelta}` : myEloDelta} ELO)` : ''}
+                </div>
+                <div className="flex gap-1.5">
                   <button
                     type="button"
-                    onClick={() => socketRef.current?.emit('game:draw_offer', { roomId: room.roomId })}
-                    className="py-2 rounded-lg bg-[var(--sky-surface-alt)] hover:bg-[var(--sky-accent-soft)] border border-[var(--sky-border)] text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+                    onClick={() => (playMode === 'online' && room ? socketRef.current?.emit('game:rematch', { roomId: room.roomId }) : handleStartBot())}
+                    className="btn-emerald px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer"
                   >
-                    <Handshake className="w-3.5 h-3.5 text-[var(--sky-primary-solid)]" />
-                    {tr('offerDraw')}
+                    {tr('rematch')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileView('home')}
+                    className="lg:hidden px-3 py-1.5 rounded-xl bg-[var(--club-surface-alt)] text-xs font-bold cursor-pointer"
+                  >
+                    {tr('navHome')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Mobile In-Game Action Dock */}
+            <div className="lg:hidden grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-[var(--club-dock)] border border-[var(--club-border)]">
+              <button
+                type="button"
+                onClick={() => setFlipped((f) => !f)}
+                className="py-2 rounded-xl bg-[var(--club-surface-alt)] text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>{tr('flipBoard')}</span>
+              </button>
+              {playMode === 'bot' ? (
+                <button
+                  type="button"
+                  onClick={handleUndoBot}
+                  className="py-2 rounded-xl bg-[var(--club-surface-alt)] text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <Undo2 className="w-4 h-4" />
+                  <span>{tr('undoMove')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEmoteMenuOpen((o) => !o)}
+                  className="py-2 rounded-xl bg-[var(--club-emerald-soft)] text-[var(--club-emerald-text)] text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>{tr('quickEmotes')}</span>
+                </button>
+              )}
+              {playMode === 'online' && room && activeStatus === 'active' ? (
+                <button
+                  type="button"
+                  onClick={() => socketRef.current?.emit('game:draw_offer', { roomId: room.roomId })}
+                  className="py-2 rounded-xl bg-[var(--club-surface-alt)] text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <Handshake className="w-4 h-4" />
+                  <span>{tr('offerDraw')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMobileView('home')}
+                  className="py-2 rounded-xl bg-[var(--club-surface-alt)] text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+                >
+                  <Home className="w-4 h-4" />
+                  <span>{tr('navHome')}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setResignConfirmOpen(true)}
+                className="py-2 rounded-xl bg-[var(--club-surface-alt)] text-rose-500 text-xs font-extrabold flex flex-col items-center gap-0.5 cursor-pointer"
+              >
+                <Flag className="w-4 h-4" />
+                <span>{tr('resign')}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Right Column: Moves Log & Controls (Desktop) */}
+        <section className="hidden lg:block lg:col-span-3 space-y-3 order-3">
+          <div className="rounded-2xl bg-[var(--club-surface)] border border-[var(--club-border)] p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-[var(--club-border)] pb-2">
+              <h2 className="text-sm font-black">{tr('moves')}</h2>
+              <div className="flex items-center gap-2">
+                {playMode === 'bot' && (
+                  <button
+                    type="button"
+                    onClick={handleUndoBot}
+                    className="flex items-center gap-1 text-xs font-bold text-[var(--club-emerald-text)] cursor-pointer"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    {tr('undoMove')}
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => socketRef.current?.emit('game:resign', { roomId: room.roomId })}
-                  className={`py-2 rounded-lg bg-[#24181d] hover:bg-[#341f27] border border-red-500/35 text-xs font-medium text-red-200 flex items-center justify-center gap-1.5 cursor-pointer ${
-                    room.mode === 'bot' ? 'col-span-2' : ''
-                  }`}
+                  onClick={() => setFlipped((f) => !f)}
+                  className="flex items-center gap-1 text-xs font-bold text-[var(--club-muted)] cursor-pointer"
                 >
-                  <Flag className="w-3.5 h-3.5" />
-                  {tr('resign')}
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  {tr('flipBoard')}
                 </button>
               </div>
-            )}
+            </div>
 
-            {room && room.status !== 'active' && room.status !== 'waiting' && myColor && (
+            <div className="h-56 overflow-y-auto pr-1 text-xs font-mono space-y-1">
+              {activeMoves.length === 0 ? (
+                <div className="text-[var(--club-muted)] font-sans py-6 text-center">{tr('noMovesYet')}</div>
+              ) : (
+                Array.from({ length: Math.ceil(activeMoves.length / 2) }, (_, idx) => (
+                  <div key={idx} className="grid grid-cols-[28px_1fr_1fr] gap-2 px-2 py-1 rounded bg-[var(--club-surface-alt)] tabular-nums">
+                    <span className="text-[var(--club-muted)]">{idx + 1}.</span>
+                    <span className="font-bold">{activeMoves[idx * 2]?.notation ?? ''}</span>
+                    <span>{activeMoves[idx * 2 + 1]?.notation ?? ''}</span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[var(--club-border)]">
               <button
                 type="button"
-                onClick={() => socketRef.current?.emit('game:rematch', { roomId: room.roomId })}
-                className="w-full sky-btn py-2.5 rounded-lg text-xs font-semibold cursor-pointer"
+                onClick={() => setEmoteMenuOpen((o) => !o)}
+                className="py-2 rounded-xl bg-[var(--club-emerald-soft)] text-[var(--club-emerald-text)] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                {tr('rematch')}
+                <MessageCircle className="w-3.5 h-3.5" />
+                {tr('quickEmotes')}
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => setResignConfirmOpen(true)}
+                className="py-2 rounded-xl bg-[var(--club-surface-alt)] border border-[var(--club-border)] text-rose-500 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                {tr('resign')}
+              </button>
+            </div>
           </div>
         </section>
 
-        {/* Mobile Ranking Tab */}
-        {mobileTab === 'ranking' && (
-          <section className="lg:hidden space-y-3">
-            <div className="grid grid-cols-2 gap-2 bg-[var(--sky-surface)] p-1.5 rounded-xl border border-[var(--sky-border)]">
+        {/* Mobile Ranking View (NO Top Banner!) */}
+        {mobileView === 'ranking' && (
+          <section className="lg:hidden space-y-3 px-2">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-black">{tr('navRanking')}</h2>
+              <button
+                type="button"
+                onClick={loadLeaderboard}
+                className="p-2 rounded-xl bg-[var(--club-surface)] border border-[var(--club-border)] cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4 text-[var(--club-emerald-text)]" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--club-surface)] border border-[var(--club-border)]">
               {(['shashka', 'chess'] as const).map((g) => (
                 <button
                   key={g}
                   type="button"
                   onClick={() => setRankingGame(g)}
-                  className={`py-2 rounded-lg text-xs font-medium cursor-pointer ${
-                    rankingGame === g ? 'bg-[var(--sky-accent-soft)] text-[var(--sky-text)] font-bold border border-[var(--sky-primary-solid)]' : 'text-[var(--sky-muted)]'
+                  className={`py-2 rounded-xl text-xs font-extrabold cursor-pointer ${
+                    rankingGame === g ? 'bg-[var(--club-emerald)] text-white' : 'text-[var(--club-muted)]'
                   }`}
                 >
                   {g === 'shashka' ? tr('navShashka') : tr('navChess')}
@@ -970,135 +1188,305 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
             </div>
             <div className="space-y-2">
               {leaderboard.length === 0 ? (
-                <div className="rounded-xl p-6 bg-[var(--sky-surface)] border border-[var(--sky-border)] text-center text-xs text-[var(--sky-muted)]">
+                <div className="rounded-2xl p-6 bg-[var(--club-surface)] border border-[var(--club-border)] text-center text-xs text-[var(--club-muted)]">
                   {tr('leaderboardEmpty')}
                 </div>
               ) : (
-                leaderboard.map((p, idx) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between px-4 py-3 rounded-xl bg-[var(--sky-surface)] border border-[var(--sky-border)]"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono font-bold text-sm text-[var(--sky-primary-solid)]">#{idx + 1}</span>
-                      <div>
-                        <div className="text-sm font-medium text-[var(--sky-text)]">{p.username}</div>
-                        <div className="text-[11px] text-[var(--sky-muted)]">
-                          {tr('winsLabel')}: {p.wins} / {p.gamesPlayed}
+                leaderboard.map((p, idx) => {
+                  const isMe = p.id === user?.id;
+                  const badgeCls =
+                    idx === 0
+                      ? 'bg-[#F59E0B] text-[#2B1702]'
+                      : idx === 1
+                        ? 'bg-[#CBD5E1] text-[#0F172A]'
+                        : idx === 2
+                          ? 'bg-[#B45309] text-white'
+                          : 'bg-[var(--club-surface-alt)] text-[var(--club-muted)]';
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex items-center justify-between px-3.5 py-2.5 rounded-2xl border ${
+                        isMe
+                          ? 'bg-[var(--club-emerald-soft)] border-[var(--club-emerald)] border-l-4'
+                          : 'bg-[var(--club-surface)] border-[var(--club-border)]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-black font-mono ${badgeCls}`}>
+                          #{idx + 1}
+                        </span>
+                        <div>
+                          <div className="text-sm font-extrabold">{p.username}</div>
+                          <div className="text-xs text-[var(--club-muted)]">
+                            {tr('winsLabel')}: {p.wins} / {p.gamesPlayed}
+                          </div>
                         </div>
                       </div>
+                      <span className="font-mono font-black text-sm text-[var(--club-emerald-text)] tabular-nums">
+                        {rankingGame === 'chess' ? p.eloChess : p.eloShashka}
+                      </span>
                     </div>
-                    <span className="font-mono font-bold text-[var(--sky-text)] font-bold tabular-nums">
-                      {rankingGame === 'chess' ? p.eloChess : p.eloShashka}
-                    </span>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </section>
         )}
 
-        {/* Mobile Profile Tab */}
-        {mobileTab === 'profile' && (
-          <section className="lg:hidden space-y-3">
-            <div className="rounded-xl p-4 bg-[var(--sky-surface)] border border-[var(--sky-primary-solid)] flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full bg-[var(--sky-surface-alt)] border border-[#d4af37] flex items-center justify-center font-bold text-[var(--sky-text)] font-bold">
-                  {(user?.username ?? 'G')[0]}
+        {/* Mobile Profile View (NO Top Banner!) */}
+        {mobileView === 'profile' && (
+          <section className="lg:hidden space-y-3 px-2">
+            <h2 className="text-xl font-black">{tr('navProfile')}</h2>
+            <div className="rounded-2xl p-3.5 bg-[var(--club-surface)] border border-[var(--club-border)] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-xl btn-emerald flex items-center justify-center font-black text-base shrink-0">
+                  {(user?.username ?? 'P')[0]}
                 </div>
-                <div>
-                  <div className="text-sm font-semibold text-[var(--sky-text)]">{user?.username ?? tr('guestLabel')}</div>
-                  <div className="text-xs text-[var(--sky-primary-solid)]">
-                    {user?.isGuest ? tr('guestLabel') : user?.email}
-                  </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold truncate">{user?.username ?? 'Player'}</div>
+                  <div className="text-xs font-bold text-[var(--club-emerald-text)]">{tr('tagline')}</div>
                 </div>
               </div>
-              {user?.isGuest ? (
+              {user?.isGuest !== false ? (
                 <button
                   type="button"
                   onClick={() => setAuthModalOpen(true)}
-                  className="sky-btn px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                  className="btn-indigo px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {tr('signIn')}
+                  {tr('logIn')}
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={signOutToGuest}
-                  className="px-3 py-1.5 rounded-lg bg-[#24181d] border border-red-500/35 text-xs text-red-200 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-[var(--club-surface-alt)] border border-[var(--club-border)] text-xs font-bold text-rose-500 whitespace-nowrap cursor-pointer"
                 >
                   {tr('signOut')}
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-xl p-3 bg-[var(--sky-surface)] border border-[var(--sky-border)]">
-                <div className="text-[11px] text-[var(--sky-muted)]">{tr('navShashka')}</div>
-                <div className="text-base font-mono font-bold text-[var(--sky-text)] font-bold">{user?.eloShashka ?? 1200}</div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-2xl p-3 bg-[var(--club-surface)] border border-[var(--club-border)]">
+                <div className="text-xs font-bold text-[var(--club-muted)]">{tr('navShashka')}</div>
+                <div className="text-lg font-mono font-black text-[var(--club-emerald-text)]">{user?.eloShashka ?? 1200}</div>
               </div>
-              <div className="rounded-xl p-3 bg-[var(--sky-surface)] border border-[var(--sky-border)]">
-                <div className="text-[11px] text-[var(--sky-muted)]">{tr('navChess')}</div>
-                <div className="text-base font-mono font-bold text-[var(--sky-text)] font-bold">{user?.eloChess ?? 1200}</div>
+              <div className="rounded-2xl p-3 bg-[var(--club-surface)] border border-[var(--club-border)]">
+                <div className="text-xs font-bold text-[var(--club-muted)]">{tr('navChess')}</div>
+                <div className="text-lg font-mono font-black text-[var(--club-emerald-text)]">{user?.eloChess ?? 1200}</div>
               </div>
-              <div className="rounded-xl p-3 bg-[var(--sky-surface)] border border-[var(--sky-border)]">
-                <div className="text-[11px] text-[var(--sky-muted)]">{tr('gamesPlayed')}</div>
-                <div className="text-base font-mono font-bold text-[var(--sky-text)] font-bold">{user?.gamesPlayed ?? 0}</div>
+              <div className="rounded-2xl p-3 bg-[var(--club-surface)] border border-[var(--club-border)]">
+                <div className="text-xs font-bold text-[var(--club-muted)]">{tr('gamesPlayed')}</div>
+                <div className="text-lg font-mono font-black">{user?.gamesPlayed ?? 0}</div>
+              </div>
+              <div className="rounded-2xl p-3 bg-[var(--club-surface)] border border-[var(--club-border)]">
+                <div className="text-xs font-bold text-[var(--club-muted)]">{tr('winRate')}</div>
+                <div className="text-lg font-mono font-black">
+                  {user && user.gamesPlayed > 0 ? `${Math.round((user.wins * 100) / user.gamesPlayed)}%` : '0%'}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl p-3.5 bg-[var(--club-surface)] border border-[var(--club-border)] space-y-3 text-xs font-bold">
+              <div className="flex items-center justify-between">
+                <span>{tr('appearance')}</span>
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="px-3 py-1.5 rounded-xl bg-[var(--club-surface-alt)] border border-[var(--club-border)] cursor-pointer"
+                >
+                  {isNight ? tr('nightMode') : tr('dayMode')}
+                </button>
+              </div>
+              <div className="flex items-center justify-between border-t border-[var(--club-border)] pt-2.5">
+                <span>{tr('soundHaptics')}</span>
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((s) => !s)}
+                  className={`px-3 py-1 rounded-lg font-black cursor-pointer ${
+                    soundEnabled ? 'bg-[var(--club-emerald)] text-white' : 'bg-[var(--club-surface-alt)] text-[var(--club-muted)]'
+                  }`}
+                >
+                  {soundEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between border-t border-[var(--club-border)] pt-2.5">
+                <div>
+                  <div>{tr('breakReminder')}</div>
+                  <div className="text-xs font-normal text-[var(--club-muted)]">{tr('breakReminderDesc')}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !breakReminders;
+                    setBreakReminders(next);
+                    localStorage.setItem('cso_break_reminders', next ? '1' : '0');
+                  }}
+                  className={`px-3 py-1 rounded-lg font-black cursor-pointer ${
+                    breakReminders ? 'bg-[var(--club-emerald)] text-white' : 'bg-[var(--club-surface-alt)] text-[var(--club-muted)]'
+                  }`}
+                >
+                  {breakReminders ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              <div className="border-t border-[var(--club-border)] pt-2.5 grid grid-cols-2 gap-1.5">
+                {SUPPORTED_LOCALES.map((loc) => (
+                  <button
+                    key={loc.code}
+                    type="button"
+                    onClick={() => changeLocale(loc.code)}
+                    className={`py-2 rounded-xl border-2 text-xs font-extrabold cursor-pointer ${
+                      locale === loc.code
+                        ? 'bg-[var(--club-emerald)] border-[var(--club-emerald)] text-white'
+                        : 'bg-[var(--club-surface-alt)] border-[var(--club-border)] text-[var(--club-muted)]'
+                    }`}
+                  >
+                    {loc.nativeName}
+                  </button>
+                ))}
               </div>
             </div>
           </section>
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[var(--sky-nav)] backdrop-blur-md border-t border-[var(--sky-border)] grid grid-cols-4 h-16">
-        {(
-          [
-            ['home', tr('navHome'), Home],
-            ['match', tr('navMatch'), Grid2x2],
-            ['ranking', tr('navRanking'), Trophy],
-            ['profile', tr('navProfile'), User]
-          ] as const
-        ).map(([tab, label, Icon]) => {
-          const active = mobileTab === tab;
-          return (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => setMobileTab(tab)}
-              className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${
-                active ? 'text-[var(--sky-primary-solid)]' : 'text-[var(--sky-muted)]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Desktop Ranking Modal */}
-      {rankingModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-[var(--sky-surface)] border border-[var(--sky-primary-solid)] p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-[var(--sky-text)] font-bold">{tr('navRanking')}</h3>
+      {/* Mobile 3-Tab Bottom Dock (Home, Ranking, Profile) */}
+      {(mobileView === 'home' || mobileView === 'ranking' || mobileView === 'profile') && (
+        <nav className="lg:hidden fixed bottom-2 inset-x-3 z-30 p-1.5 rounded-2xl bg-[var(--club-dock)] backdrop-blur-md border border-[var(--club-border)] shadow-xl grid grid-cols-3 gap-1.5">
+          {(
+            [
+              ['home', tr('navHome'), Home],
+              ['ranking', tr('navRanking'), Trophy],
+              ['profile', tr('navProfile'), User]
+            ] as const
+          ).map(([tab, label, Icon]) => {
+            const active = mobileView === tab;
+            return (
               <button
+                key={tab}
                 type="button"
-                onClick={() => setRankingModalOpen(false)}
-                className="text-xs text-[var(--sky-muted)] hover:text-[var(--sky-text)] cursor-pointer"
+                onClick={() => setMobileView(tab)}
+                className={`py-2 rounded-xl flex flex-col items-center justify-center gap-0.5 text-xs font-extrabold cursor-pointer ${
+                  active ? 'bg-[var(--club-emerald)] text-white shadow' : 'text-[var(--club-muted)]'
+                }`}
               >
+                <Icon className="w-4 h-4" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* Quick Emotes Modal */}
+      {emoteMenuOpen && (
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[var(--club-surface)] border border-[var(--club-border)] p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black">{tr('quickEmotes')}</h3>
+              <button type="button" onClick={() => setEmoteMenuOpen(false)} className="text-xs font-bold cursor-pointer">
                 ✕
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-1.5 bg-[var(--sky-surface-alt)] p-1 rounded-lg">
+            <div className="flex justify-around text-2xl">
+              {['😎', '👏', '🤝', '😮', '🤔'].map((e) => (
+                <button key={e} type="button" onClick={() => sendEmote(e)} className="hover:scale-110 transition cursor-pointer">
+                  {e}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(['nice_move', 'good_luck', 'well_played', 'thanks'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => sendEmote(k)}
+                  className="py-2 rounded-xl bg-[var(--club-surface-alt)] border border-[var(--club-border)] text-xs font-bold cursor-pointer"
+                >
+                  {formatEmote(k)}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--club-border)] text-xs font-bold">
+              <span>{tr('muteEmotes')}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !emotesMuted;
+                  setEmotesMuted(next);
+                  localStorage.setItem('cso_emotes_muted', next ? '1' : '0');
+                }}
+                className={`px-3 py-1 rounded-lg font-black cursor-pointer ${
+                  emotesMuted ? 'bg-[var(--club-emerald)] text-white' : 'bg-[var(--club-surface-alt)] text-[var(--club-muted)]'
+                }`}
+              >
+                {emotesMuted ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Resign Confirmation Modal */}
+      {resignConfirmOpen && (
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[var(--club-surface)] border border-[var(--club-border)] p-5 space-y-4 text-center">
+            <h3 className="text-base font-black">{tr('resignConfirmTitle')}</h3>
+            <p className="text-xs text-[var(--club-muted)]">{tr('resignConfirmBody')}</p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setResignConfirmOpen(false);
+                  if (playMode === 'online' && room) socketRef.current?.emit('game:resign', { roomId: room.roomId });
+                  else if (activeGameType === 'shashka') setLocalShashka((s) => ({ ...s, status: 'black_wins' }));
+                  else setLocalChess((s) => ({ ...s, status: 'black_wins' }));
+                }}
+                className="py-2.5 rounded-xl bg-rose-600 text-white text-xs font-black cursor-pointer"
+              >
+                {tr('yesResign')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setResignConfirmOpen(false)}
+                className="btn-emerald py-2.5 rounded-xl text-xs font-black cursor-pointer"
+              >
+                {tr('keepPlaying')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Break / Prayer Reminder Modal */}
+      {showBreakDialog && (
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[var(--club-surface)] border border-[var(--club-emerald)] p-5 space-y-3 text-center">
+            <h3 className="text-base font-black">{tr('breakDialogTitle')}</h3>
+            <p className="text-xs text-[var(--club-muted)]">{tr('breakDialogBody')}</p>
+            <button type="button" onClick={() => setShowBreakDialog(false)} className="w-full btn-emerald py-2.5 rounded-xl text-xs font-black cursor-pointer">
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Desktop Ranking Modal */}
+      {rankingModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-[var(--club-surface)] border border-[var(--club-border)] p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black">{tr('navRanking')}</h3>
+              <button type="button" onClick={() => setRankingModalOpen(false)} className="text-xs font-bold cursor-pointer">✕</button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 bg-[var(--club-surface-alt)] p-1 rounded-xl">
               {(['shashka', 'chess'] as const).map((g) => (
                 <button
                   key={g}
                   type="button"
                   onClick={() => setRankingGame(g)}
-                  className={`py-1.5 rounded text-xs font-medium cursor-pointer ${
-                    rankingGame === g ? 'bg-[var(--sky-accent-soft)] text-[var(--sky-text)] font-bold' : 'text-[var(--sky-muted)]'
+                  className={`py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    rankingGame === g ? 'bg-[var(--club-emerald)] text-white' : 'text-[var(--club-muted)]'
                   }`}
                 >
                   {g === 'shashka' ? tr('navShashka') : tr('navChess')}
@@ -1107,18 +1495,22 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
             </div>
             <div className="max-h-72 overflow-y-auto space-y-2">
               {leaderboard.length === 0 ? (
-                <div className="py-6 text-center text-xs text-[var(--sky-muted)]">{tr('leaderboardEmpty')}</div>
+                <div className="py-6 text-center text-xs text-[var(--club-muted)]">{tr('leaderboardEmpty')}</div>
               ) : (
                 leaderboard.map((p, idx) => (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[var(--sky-surface-alt)] border border-[var(--sky-border)]"
+                    className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl border ${
+                      p.id === user?.id
+                        ? 'bg-[var(--club-emerald-soft)] border-[var(--club-emerald)]'
+                        : 'bg-[var(--club-surface-alt)] border-[var(--club-border)]'
+                    }`}
                   >
                     <div className="flex items-center gap-3">
-                      <span className="font-mono font-bold text-xs text-[var(--sky-primary-solid)]">#{idx + 1}</span>
-                      <span className="text-sm text-[var(--sky-text)]">{p.username}</span>
+                      <span className="font-mono font-black text-xs text-[var(--club-amber)]">#{idx + 1}</span>
+                      <span className="text-sm font-bold">{p.username}</span>
                     </div>
-                    <span className="font-mono font-bold text-sm text-[var(--sky-text)] font-bold tabular-nums">
+                    <span className="font-mono font-black text-sm text-[var(--club-emerald-text)] tabular-nums">
                       {rankingGame === 'chess' ? p.eloChess : p.eloShashka}
                     </span>
                   </div>
@@ -1129,35 +1521,20 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
         </div>
       )}
 
-      {/* Sign In / Upgrade Guest Modal */}
+      {/* Auth Modal */}
       {authModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[var(--sky-surface)] border border-[var(--sky-primary-solid)] p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[var(--club-surface)] border border-[var(--club-border)] p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-[var(--sky-text)] font-bold">
-                {authMode === 'register' ? tr('register') : tr('signIn')}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(false)}
-                className="text-xs text-[var(--sky-muted)] hover:text-[var(--sky-text)] cursor-pointer"
-              >
-                ✕
-              </button>
+              <h3 className="text-base font-black">{authMode === 'register' ? tr('register') : tr('logIn')}</h3>
+              <button type="button" onClick={() => setAuthModalOpen(false)} className="text-xs font-bold cursor-pointer">✕</button>
             </div>
-
-            {user?.isGuest && authMode === 'register' && (
-              <p className="text-xs text-[var(--sky-accent-text)] bg-[var(--sky-surface-alt)] rounded-lg p-2.5 border border-[var(--sky-border)]">
-                {tr('upgradeGuestHint')}
-              </p>
-            )}
-
-            <div className="grid grid-cols-2 gap-1.5 bg-[var(--sky-surface-alt)] p-1 rounded-lg">
+            <div className="grid grid-cols-2 gap-1.5 bg-[var(--club-surface-alt)] p-1 rounded-xl">
               <button
                 type="button"
                 onClick={() => setAuthMode('register')}
-                className={`py-1.5 rounded text-xs font-medium cursor-pointer ${
-                  authMode === 'register' ? 'bg-[var(--sky-accent-soft)] text-[var(--sky-text)] font-bold' : 'text-[var(--sky-muted)]'
+                className={`py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  authMode === 'register' ? 'bg-[var(--club-emerald)] text-white' : 'text-[var(--club-muted)]'
                 }`}
               >
                 {tr('register')}
@@ -1165,53 +1542,50 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
               <button
                 type="button"
                 onClick={() => setAuthMode('login')}
-                className={`py-1.5 rounded text-xs font-medium cursor-pointer ${
-                  authMode === 'login' ? 'bg-[var(--sky-accent-soft)] text-[var(--sky-text)] font-bold' : 'text-[var(--sky-muted)]'
+                className={`py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                  authMode === 'login' ? 'bg-[var(--club-emerald)] text-white' : 'text-[var(--club-muted)]'
                 }`}
               >
-                {tr('signIn')}
+                {tr('logIn')}
               </button>
             </div>
-
             <form onSubmit={submitAuth} className="space-y-3">
               {authMode === 'register' && (
                 <div>
-                  <label className="block text-xs text-[var(--sky-muted)] mb-1">{tr('username')}</label>
+                  <label className="block text-xs font-bold text-[var(--club-muted)] mb-1">{tr('username')}</label>
                   <input
                     required
                     value={authUsername}
                     onChange={(e) => setAuthUsername(e.target.value)}
-                    className="w-full bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#d4af37]"
+                    className="w-full bg-[var(--club-surface-alt)] border border-[var(--club-border)] rounded-xl px-3 py-2 text-sm"
                   />
                 </div>
               )}
               <div>
-                <label className="block text-xs text-[var(--sky-muted)] mb-1">
+                <label className="block text-xs font-bold text-[var(--club-muted)] mb-1">
                   {authMode === 'register' ? tr('email') : `${tr('email')} / ${tr('username')}`}
                 </label>
                 <input
                   required
                   value={authEmail}
                   onChange={(e) => setAuthEmail(e.target.value)}
-                  className="w-full bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#d4af37]"
+                  className="w-full bg-[var(--club-surface-alt)] border border-[var(--club-border)] rounded-xl px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[var(--sky-muted)] mb-1">{tr('password')}</label>
+                <label className="block text-xs font-bold text-[var(--club-muted)] mb-1">{tr('password')}</label>
                 <input
                   required
                   type="password"
                   minLength={6}
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
-                  className="w-full bg-[var(--sky-surface-alt)] border border-[var(--sky-border)] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#d4af37]"
+                  className="w-full bg-[var(--club-surface-alt)] border border-[var(--club-border)] rounded-xl px-3 py-2 text-sm"
                 />
               </div>
-
-              {authError && <div className="text-xs text-red-400">{authError}</div>}
-
-              <button type="submit" className="w-full sky-btn py-2.5 rounded-lg text-sm font-semibold cursor-pointer">
-                {authMode === 'register' ? tr('register') : tr('signIn')}
+              {authError && <div className="text-xs text-rose-500 font-bold">{authError}</div>}
+              <button type="submit" className="w-full btn-emerald py-2.5 rounded-xl text-sm font-black cursor-pointer">
+                {authMode === 'register' ? tr('register') : tr('logIn')}
               </button>
             </form>
           </div>
