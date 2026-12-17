@@ -199,6 +199,11 @@ function chessAlphaBeta(
   }
 }
 
+export function evaluateChessPosition(fen: string): number {
+  const chess = new Chess(fen);
+  return evaluateChess(chess, 'w');
+}
+
 export function chooseChessBotMove(
   fen: string,
   difficulty: BotDifficulty
@@ -207,7 +212,7 @@ export function chooseChessBotMove(
   const moves = orderMoves(chess.moves({ verbose: true }) as Move[]);
   if (moves.length === 0) return null;
 
-  if (difficulty === 'easy' && Math.random() < 0.4) {
+  if (difficulty === 'beginner' && Math.random() < 0.65) {
     const pick = moves[Math.floor(Math.random() * moves.length)];
     return {
       from: pick.from,
@@ -216,7 +221,25 @@ export function chooseChessBotMove(
     };
   }
 
-  const depth = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 2 : 3;
+  if (difficulty === 'easy' && Math.random() < 0.35) {
+    const pick = moves[Math.floor(Math.random() * moves.length)];
+    return {
+      from: pick.from,
+      to: pick.to,
+      promotion: (pick.promotion as 'q' | 'r' | 'b' | 'n' | undefined) ?? undefined
+    };
+  }
+
+  const depth =
+    difficulty === 'beginner'
+      ? 1
+      : difficulty === 'easy'
+        ? 1
+        : difficulty === 'medium'
+          ? 2
+          : difficulty === 'hard'
+            ? 3
+            : 4;
   const perspective = chess.turn() as PlayerColor;
   let bestScore = -Infinity;
   let bestMoves: Move[] = [];

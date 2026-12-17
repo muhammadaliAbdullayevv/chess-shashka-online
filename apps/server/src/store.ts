@@ -4,6 +4,12 @@ import crypto from 'node:crypto';
 import { Pool } from 'pg';
 import { GameEndReason, GameStatus, GameType } from '@cso/game-core';
 
+export interface RatingPoint {
+  date: string;
+  chess: number;
+  shashka: number;
+}
+
 export interface UserRecord {
   id: string;
   username: string;
@@ -14,18 +20,60 @@ export interface UserRecord {
   eloShashka: number;
   gamesPlayed: number;
   wins: number;
+  losses?: number;
+  draws?: number;
+  chessGames?: number;
+  shashkaGames?: number;
+  winStreak?: number;
+  bestStreak?: number;
+  lastEloDeltaChess?: number;
+  lastEloDeltaShashka?: number;
+  bio?: string;
+  avatarId?: string;
+  ratingHistory?: RatingPoint[];
+  friends?: string[];
+  incomingFriendRequests?: string[];
+  dailyChallengeCompletedDate?: string | null;
+  dailyChallengesSolved?: number;
+  tournamentsJoined?: string[];
   createdAt: string;
+}
+
+export interface AchievementItem {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+  progress: number;
+  target: number;
+  tier: 'gold' | 'silver' | 'emerald' | 'purple';
 }
 
 export interface PublicUser {
   id: string;
+  shortId: string;
   username: string;
   email: string | null;
   isGuest: boolean;
   eloChess: number;
   eloShashka: number;
+  overallElo: number;
   gamesPlayed: number;
   wins: number;
+  losses: number;
+  draws: number;
+  chessGames: number;
+  shashkaGames: number;
+  winStreak: number;
+  bestStreak: number;
+  lastEloDeltaChess: number;
+  lastEloDeltaShashka: number;
+  bio: string;
+  avatarId: string;
+  dailyChallengeCompletedDate: string | null;
+  dailyChallengesSolved: number;
+  ratingHistory: RatingPoint[];
+  achievements: AchievementItem[];
 }
 
 export interface MatchRecord {
@@ -34,27 +82,203 @@ export interface MatchRecord {
   ranked: boolean;
   whiteId: string;
   blackId: string;
+  whiteName?: string;
+  blackName?: string;
+  eloDeltaWhite?: number;
+  eloDeltaBlack?: number;
   status: GameStatus;
   endReason?: GameEndReason;
   createdAt: string;
 }
 
+export interface TournamentRecord {
+  id: string;
+  title: string;
+  gameType: GameType;
+  timeControlId: string;
+  startsAt: string;
+  minElo: number;
+  maxPlayers: number;
+  participants: string[];
+  status: 'upcoming' | 'live' | 'completed';
+}
+
+export type LeaderboardScope = GameType | 'overall';
+
+export function computeAchievements(u: UserRecord): AchievementItem[] {
+  const wins = u.wins ?? 0;
+  const games = u.gamesPlayed ?? 0;
+  const bestStreak = u.bestStreak ?? u.winStreak ?? 0;
+  const dailySolved = u.dailyChallengesSolved ?? 0;
+  const tournaments = u.tournamentsJoined?.length ?? 0;
+
+  return [
+    {
+      id: 'champion',
+      title: 'Champion',
+      description: 'Win 10 competitive or online games',
+      unlocked: wins >= 10,
+      progress: Math.min(wins, 10),
+      target: 10,
+      tier: 'gold'
+    },
+    {
+      id: 'rising_star',
+      title: 'Rising Star',
+      description: 'Play your first 5 matches',
+      unlocked: games >= 5,
+      progress: Math.min(games, 5),
+      target: 5,
+      tier: 'silver'
+    },
+    {
+      id: 'strategist',
+      title: 'Strategist',
+      description: 'Solve 3 Daily Challenges',
+      unlocked: dailySolved >= 3,
+      progress: Math.min(dailySolved, 3),
+      target: 3,
+      tier: 'emerald'
+    },
+    {
+      id: 'winning_streak',
+      title: 'Winning Streak',
+      description: 'Achieve a 3-game win streak',
+      unlocked: bestStreak >= 3,
+      progress: Math.min(bestStreak, 3),
+      target: 3,
+      tier: 'purple'
+    },
+    {
+      id: 'chess_master',
+      title: 'Chess Master',
+      description: 'Reach 1500 Chess ELO',
+      unlocked: u.eloChess >= 1500,
+      progress: Math.min(u.eloChess, 1500),
+      target: 1500,
+      tier: 'gold'
+    },
+    {
+      id: 'checkers_master',
+      title: 'Checkers Master',
+      description: 'Reach 1500 Shashka ELO',
+      unlocked: u.eloShashka >= 1500,
+      progress: Math.min(u.eloShashka, 1500),
+      target: 1500,
+      tier: 'emerald'
+    },
+    {
+      id: 'lucky_player',
+      title: 'First Victory',
+      description: 'Win your first online match',
+      unlocked: wins >= 1,
+      progress: Math.min(wins, 1),
+      target: 1,
+      tier: 'purple'
+    },
+    {
+      id: 'tournament_contender',
+      title: 'Tournament Contender',
+      description: 'Register for a club tournament',
+      unlocked: tournaments >= 1,
+      progress: Math.min(tournaments, 1),
+      target: 1,
+      tier: 'gold'
+    }
+  ];
+}
+
+function numericShortId(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  return `#${10000 + (hash % 89999)}`;
+}
+
 export function toPublicUser(u: UserRecord): PublicUser {
+  const wins = u.wins ?? 0;
+  const gamesPlayed = u.gamesPlayed ?? 0;
+  const draws = u.draws ?? 0;
+  const losses = u.losses ?? Math.max(0, gamesPlayed - wins - draws);
+  const overallElo = Math.round((u.eloChess + u.eloShashka) / 2);
+  const today = new Date().toISOString().slice(0, 10);
+  const history =
+    u.ratingHistory && u.ratingHistory.length > 0
+      ? u.ratingHistory
+      : [{ date: u.createdAt?.slice(0, 10) || today, chess: u.eloChess, shashka: u.eloShashka }];
+
   return {
     id: u.id,
+    shortId: numericShortId(u.id),
     username: u.username,
     email: u.email,
     isGuest: u.isGuest,
     eloChess: u.eloChess,
     eloShashka: u.eloShashka,
-    gamesPlayed: u.gamesPlayed,
-    wins: u.wins
+    overallElo,
+    gamesPlayed,
+    wins,
+    losses,
+    draws,
+    chessGames: u.chessGames ?? 0,
+    shashkaGames: u.shashkaGames ?? 0,
+    winStreak: u.winStreak ?? 0,
+    bestStreak: u.bestStreak ?? u.winStreak ?? 0,
+    lastEloDeltaChess: u.lastEloDeltaChess ?? 0,
+    lastEloDeltaShashka: u.lastEloDeltaShashka ?? 0,
+    bio: u.bio ?? 'Always improving...',
+    avatarId: u.avatarId ?? 'crown',
+    dailyChallengeCompletedDate: u.dailyChallengeCompletedDate ?? null,
+    dailyChallengesSolved: u.dailyChallengesSolved ?? 0,
+    ratingHistory: history,
+    achievements: computeAchievements(u)
   };
 }
 
 export function computeEloDelta(ratingA: number, ratingB: number, scoreA: number, k = 32): number {
   const expectedA = 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
   return Math.round(k * (scoreA - expectedA));
+}
+
+function defaultTournaments(): TournamentRecord[] {
+  const now = Date.now();
+  const h = 3_600_000;
+  return [
+    {
+      id: 'tourn-uz-shashka-open',
+      title: 'Uzbekistan Shashka Rapid Open',
+      gameType: 'shashka',
+      timeControlId: '5+0',
+      startsAt: new Date(now + 4 * h).toISOString(),
+      minElo: 1000,
+      maxPlayers: 64,
+      participants: [],
+      status: 'upcoming'
+    },
+    {
+      id: 'tourn-blitz-chess-cup',
+      title: 'Grandmaster Blitz Chess Cup',
+      gameType: 'chess',
+      timeControlId: '3+2',
+      startsAt: new Date(now + 8 * h).toISOString(),
+      minElo: 1000,
+      maxPlayers: 64,
+      participants: [],
+      status: 'upcoming'
+    },
+    {
+      id: 'tourn-weekend-classic',
+      title: 'Weekend Classical Arena',
+      gameType: 'chess',
+      timeControlId: '10+0',
+      startsAt: new Date(now + 24 * h).toISOString(),
+      minElo: 1200,
+      maxPlayers: 128,
+      participants: [],
+      status: 'upcoming'
+    }
+  ];
 }
 
 export interface DataStore {
@@ -65,13 +289,25 @@ export interface DataStore {
   createUser(user: UserRecord): Promise<UserRecord>;
   updateUser(user: UserRecord): Promise<UserRecord>;
   recordMatch(match: MatchRecord): Promise<void>;
-  getLeaderboard(gameType: GameType, limit?: number): Promise<PublicUser[]>;
+  getUserMatches(userId: string, limit?: number): Promise<MatchRecord[]>;
+  getLeaderboard(scope: LeaderboardScope, limit?: number): Promise<PublicUser[]>;
+  getUserRank(userId: string, scope: LeaderboardScope): Promise<{ rank: number; total: number } | null>;
+  searchUsers(query: string, limit?: number): Promise<PublicUser[]>;
+  getTournaments(): Promise<TournamentRecord[]>;
+  joinTournament(tournamentId: string, userId: string): Promise<TournamentRecord | null>;
+}
+
+function scoreForScope(u: UserRecord, scope: LeaderboardScope): number {
+  if (scope === 'chess') return u.eloChess;
+  if (scope === 'shashka') return u.eloShashka;
+  return Math.round((u.eloChess + u.eloShashka) / 2);
 }
 
 class JsonFileStore implements DataStore {
   private filePath: string;
   private users = new Map<string, UserRecord>();
   private matches: MatchRecord[] = [];
+  private tournaments: TournamentRecord[] = defaultTournaments();
 
   constructor(filePath: string) {
     this.filePath = filePath;
@@ -84,9 +320,13 @@ class JsonFileStore implements DataStore {
         const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8')) as {
           users?: UserRecord[];
           matches?: MatchRecord[];
+          tournaments?: TournamentRecord[];
         };
         for (const u of raw.users ?? []) this.users.set(u.id, u);
         this.matches = raw.matches ?? [];
+        if (raw.tournaments && raw.tournaments.length > 0) {
+          this.tournaments = raw.tournaments;
+        }
       } catch {
         // Ignore corrupted dev file and start clean
       }
@@ -99,7 +339,8 @@ class JsonFileStore implements DataStore {
       JSON.stringify(
         {
           users: Array.from(this.users.values()),
-          matches: this.matches.slice(-500)
+          matches: this.matches.slice(-1000),
+          tournaments: this.tournaments
         },
         null,
         2
@@ -144,18 +385,61 @@ class JsonFileStore implements DataStore {
     this.flush();
   }
 
-  async getLeaderboard(gameType: GameType, limit = 20) {
-    const key = gameType === 'chess' ? 'eloChess' : 'eloShashka';
+  async getUserMatches(userId: string, limit = 20) {
+    return this.matches
+      .filter((m) => m.whiteId === userId || m.blackId === userId)
+      .slice(-limit)
+      .reverse();
+  }
+
+  async getLeaderboard(scope: LeaderboardScope, limit = 25) {
     return Array.from(this.users.values())
       .filter((u) => !u.isGuest)
-      .sort((a, b) => b[key] - a[key])
+      .sort((a, b) => scoreForScope(b, scope) - scoreForScope(a, scope))
       .slice(0, limit)
       .map(toPublicUser);
+  }
+
+  async getUserRank(userId: string, scope: LeaderboardScope) {
+    const ranked = Array.from(this.users.values())
+      .filter((u) => !u.isGuest)
+      .sort((a, b) => scoreForScope(b, scope) - scoreForScope(a, scope));
+    const idx = ranked.findIndex((u) => u.id === userId);
+    if (idx === -1) return null;
+    return { rank: idx + 1, total: ranked.length };
+  }
+
+  async searchUsers(query: string, limit = 15) {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return Array.from(this.users.values())
+      .filter((u) => !u.isGuest && u.username.toLowerCase().includes(q))
+      .slice(0, limit)
+      .map(toPublicUser);
+  }
+
+  async getTournaments() {
+    return this.tournaments;
+  }
+
+  async joinTournament(tournamentId: string, userId: string) {
+    const t = this.tournaments.find((x) => x.id === tournamentId);
+    if (!t) return null;
+    if (!t.participants.includes(userId) && t.participants.length < t.maxPlayers) {
+      t.participants.push(userId);
+      const u = this.users.get(userId);
+      if (u) {
+        u.tournamentsJoined = Array.from(new Set([...(u.tournamentsJoined ?? []), tournamentId]));
+      }
+      this.flush();
+    }
+    return t;
   }
 }
 
 class PostgresStore implements DataStore {
   private pool: Pool;
+  private tournaments: TournamentRecord[] = defaultTournaments();
 
   constructor(databaseUrl: string) {
     this.pool = new Pool({ connectionString: databaseUrl });
@@ -273,13 +557,63 @@ class PostgresStore implements DataStore {
     );
   }
 
-  async getLeaderboard(gameType: GameType, limit = 20) {
-    const col = gameType === 'chess' ? 'elo_chess' : 'elo_shashka';
+  async getUserMatches(userId: string, limit = 20) {
     const res = await this.pool.query(
-      `SELECT * FROM users WHERE is_guest = false ORDER BY ${col} DESC LIMIT $1`,
+      `SELECT * FROM matches WHERE white_id = $1 OR black_id = $1 ORDER BY created_at DESC LIMIT $2`,
+      [userId, limit]
+    );
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      gameType: String(r.game_type) as GameType,
+      ranked: Boolean(r.ranked),
+      whiteId: String(r.white_id),
+      blackId: String(r.black_id),
+      status: String(r.status) as GameStatus,
+      endReason: r.end_reason ? (String(r.end_reason) as GameEndReason) : undefined,
+      createdAt: new Date(String(r.created_at)).toISOString()
+    }));
+  }
+
+  async getLeaderboard(scope: LeaderboardScope, limit = 25) {
+    const order =
+      scope === 'chess'
+        ? 'elo_chess DESC'
+        : scope === 'shashka'
+          ? 'elo_shashka DESC'
+          : '(elo_chess + elo_shashka) DESC';
+    const res = await this.pool.query(
+      `SELECT * FROM users WHERE is_guest = false ORDER BY ${order} LIMIT $1`,
       [limit]
     );
     return res.rows.map((r) => toPublicUser(this.mapRow(r)));
+  }
+
+  async getUserRank(userId: string, scope: LeaderboardScope) {
+    const list = await this.getLeaderboard(scope, 500);
+    const idx = list.findIndex((u) => u.id === userId);
+    if (idx === -1) return null;
+    return { rank: idx + 1, total: list.length };
+  }
+
+  async searchUsers(query: string, limit = 15) {
+    const res = await this.pool.query(
+      `SELECT * FROM users WHERE is_guest = false AND LOWER(username) LIKE LOWER($1) LIMIT $2`,
+      [`%${query.trim()}%`, limit]
+    );
+    return res.rows.map((r) => toPublicUser(this.mapRow(r)));
+  }
+
+  async getTournaments() {
+    return this.tournaments;
+  }
+
+  async joinTournament(tournamentId: string, userId: string) {
+    const t = this.tournaments.find((x) => x.id === tournamentId);
+    if (!t) return null;
+    if (!t.participants.includes(userId) && t.participants.length < t.maxPlayers) {
+      t.participants.push(userId);
+    }
+    return t;
   }
 }
 

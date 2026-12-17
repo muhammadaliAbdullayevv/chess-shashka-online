@@ -1,13 +1,10 @@
 package com.cso.chessshashka.ui
 
-import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,935 +16,2176 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
 import com.cso.chessshashka.BuildConfig
+import com.cso.chessshashka.R
 import com.cso.chessshashka.engine.*
 import com.cso.chessshashka.i18n.AppLocale
 import com.cso.chessshashka.i18n.Strings
-import com.cso.chessshashka.net.EmoteEvent
-import com.cso.chessshashka.net.OnlineClient
-import com.cso.chessshashka.net.OnlineRoomSnapshot
-import com.cso.chessshashka.net.UserProfile
+import com.cso.chessshashka.net.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
-enum class AppScreen { HOME, MATCHMAKING, ARENA, RANKING, PROFILE }
+// Exact v4 Premium Gaming Color System
+private val BgDeep = Color(0xFF080F1E)
+private val BgNavy = Color(0xFF0B1426)
+private val BgSecondary = Color(0xFF101C30)
+private val BgCard = Color(0xFF111E32)
+private val BgElevated = Color(0xFF17243A)
+private val BorderMain = Color(0xFF263752)
+private val BorderMuted = Color(0xFF1C2B43)
 
-private data class ClubPalette(
-    val bgBase: Color,
-    val bgGlow: Color,
-    val checkDark: Color,
-    val checkLight: Color,
-    val watermark: Color,
-    val surface: Color,
-    val surfaceAlt: Color,
-    val border: Color,
-    val text: Color,
-    val muted: Color,
-    val emeraldTop: Color,
-    val emerald: Color,
-    val emeraldLip: Color,
-    val emeraldSoft: Color,
-    val emeraldText: Color,
-    val indigoTop: Color,
-    val indigo: Color,
-    val indigoLip: Color,
-    val amberTop: Color,
-    val amber: Color,
-    val amberText: Color,
-    val amberSoft: Color,
-    val dockBg: Color
-)
+private val GoldPrimary = Color(0xFFF5B923)
+private val GoldBright = Color(0xFFFFD34D)
+private val GoldDark = Color(0xFFC58A13)
 
-private val NightClub = ClubPalette(
-    bgBase = Color(0xFF141816),
-    bgGlow = Color(0x451D5C3E),
-    checkDark = Color(0x07FFFFFF),
-    checkLight = Color(0x02FFFFFF),
-    watermark = Color(0x0CEBDCBE),
-    surface = Color(0xEB222925),
-    surfaceAlt = Color(0xFF2C3530),
-    border = Color(0xFF3C4942),
-    text = Color(0xFFF5F2EB),
-    muted = Color(0xFFB5C4BA),
-    emeraldTop = Color(0xFF22A06B),
-    emerald = Color(0xFF167A50),
-    emeraldLip = Color(0xFF0E5336),
-    emeraldSoft = Color(0x2834D399),
-    emeraldText = Color(0xFF6EE7B7),
-    indigoTop = Color(0xFF3B82F6),
-    indigo = Color(0xFF1D4ED8),
-    indigoLip = Color(0xFF1E3A8A),
-    amberTop = Color(0xFFE5A93B),
-    amber = Color(0xFFC2821B),
-    amberText = Color(0xFF1F1302),
-    amberSoft = Color(0x26E5A93B),
-    dockBg = Color(0xF21C221F)
-)
+private val EmeraldPrimary = Color(0xFF00C878)
+private val EmeraldBright = Color(0xFF19E68C)
+private val EmeraldDark = Color(0xFF006B4B)
 
-private val DayClub = ClubPalette(
-    bgBase = Color(0xFFECE5D8),
-    bgGlow = Color(0xB8FFFDF8),
-    checkDark = Color(0x0B6E482A),
-    checkLight = Color(0x1EFFFFFF),
-    watermark = Color(0x0B5C3A21),
-    surface = Color(0xF2FFFCF6),
-    surfaceAlt = Color(0xFFEFE6D7),
-    border = Color(0xFFD6C7B2),
-    text = Color(0xFF1F1812),
-    muted = Color(0xFF635345),
-    emeraldTop = Color(0xFF22A06B),
-    emerald = Color(0xFF167A50),
-    emeraldLip = Color(0xFF0E5336),
-    emeraldSoft = Color(0xFFE1F2EA),
-    emeraldText = Color(0xFF146643),
-    indigoTop = Color(0xFF3B82F6),
-    indigo = Color(0xFF1D4ED8),
-    indigoLip = Color(0xFF1E3A8A),
-    amberTop = Color(0xFFE5A93B),
-    amber = Color(0xFFC2821B),
-    amberText = Color(0xFF1F1302),
-    amberSoft = Color(0xFFF8ECD4),
-    dockBg = Color(0xF5FFFCF6)
-)
+private val TextPrimary = Color(0xFFF7F9FF)
+private val TextSecondary = Color(0xFFA9B6CC)
+private val TextMuted = Color(0xFF71819B)
+private val SuccessGreen = Color(0xFF20D47A)
+private val DangerRed = Color(0xFFFF5268)
+private val InfoBlue = Color(0xFF4D9CFF)
 
-private fun formatClock(ms: Long): String {
-    val sec = ((ms + 999) / 1000).coerceAtLeast(0)
+private enum class BottomTab { HOME, RANKINGS, FRIENDS, PROFILE }
+private enum class OverlayMode { NONE, BOT_SETUP, TOURNAMENTS, ONLINE_SETUP, MATCHMAKING, ARENA }
+
+private fun formatClockMs(ms: Long): String {
+    val sec = (ms / 1000L).coerceAtLeast(0L)
     return "%02d:%02d".format(sec / 60, sec % 60)
 }
 
 @Composable
 fun MainScreen(initialJoinCode: String? = null) {
     val context = LocalContext.current
-    val view = LocalView.current
-    val prefs = remember { context.getSharedPreferences("cso_prefs", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
+    val prefs = remember { context.getSharedPreferences("cso_prefs", Context.MODE_PRIVATE) }
     val client = remember { OnlineClient() }
-    val toneGen = remember { runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 45) }.getOrNull() }
-
     val serverUrl = remember {
         prefs.edit().remove("server_url").apply()
-        BuildConfig.DEFAULT_SERVER_URL.trimEnd('/')
+        BuildConfig.DEFAULT_SERVER_URL
     }
 
-    var isNight by remember { mutableStateOf(prefs.getBoolean("is_night", true)) }
-    var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound_enabled", true)) }
-    var emotesMuted by remember { mutableStateOf(prefs.getBoolean("emotes_muted", false)) }
-    var breakReminders by remember { mutableStateOf(prefs.getBoolean("break_reminders", false)) }
-    var showBreakDialog by remember { mutableStateOf(false) }
-
-    var activeScreen by remember {
-        mutableStateOf(if (!initialJoinCode.isNullOrBlank()) AppScreen.ARENA else AppScreen.HOME)
-    }
     var locale by remember {
-        val saved = prefs.getString("locale", AppLocale.UZ_LATN.code)
-        mutableStateOf(AppLocale.entries.firstOrNull { it.code == saved } ?: AppLocale.UZ_LATN)
+        val code = prefs.getString("locale", "en") ?: "en"
+        mutableStateOf(AppLocale.entries.firstOrNull { it.code == code } ?: AppLocale.EN)
     }
+    var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound", true)) }
+    var breakReminder by remember { mutableStateOf(prefs.getBoolean("break_reminder", false)) }
 
-    SideEffect {
-        val window = (view.context as? Activity)?.window ?: return@SideEffect
-        val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = !isNight
-        controller.isAppearanceLightNavigationBars = !isNight
-    }
+    var activeTab by remember { mutableStateOf(BottomTab.HOME) }
+    var overlay by remember { mutableStateOf(OverlayMode.NONE) }
 
-    var token by remember { mutableStateOf(prefs.getString("token", null)) }
-    var user by remember { mutableStateOf<UserProfile?>(null) }
+    var token by remember { mutableStateOf(prefs.getString("auth_token", null)) }
+    var profile by remember { mutableStateOf<UserProfile?>(null) }
 
-    var selectedGame by remember { mutableStateOf("shashka") }
-    var selectedTc by remember { mutableStateOf("3+2") } // 3+2, 5+0, 10+0
-    var playMode by remember { mutableStateOf("bot") }
-    var botDifficulty by remember { mutableStateOf(BotDifficulty.MEDIUM) }
-    var flipped by remember { mutableStateOf(false) }
-    var searching by remember { mutableStateOf(false) }
-    var searchElapsedSec by remember { mutableIntStateOf(0) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
+    // Home / Rankings / Friends / Tournaments / Daily Challenge state
+    var onlineCount by remember { mutableStateOf(0) }
+    var onlinePlayers by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
+    var dailyChallenge by remember { mutableStateOf<DailyChallengeInfo?>(null) }
+    var tournaments by remember { mutableStateOf<List<TournamentInfo>>(emptyList()) }
 
-    // Local Bot states + Undo stack
-    var localShashka by remember { mutableStateOf(ShashkaEngine.initialState()) }
-    var localChess by remember { mutableStateOf(ChessEngine.initialState()) }
-    var shashkaUndoStack by remember { mutableStateOf<List<ShashkaState>>(emptyList()) }
-    var chessUndoStack by remember { mutableStateOf<List<ChessState>>(emptyList()) }
-    var botThinking by remember { mutableStateOf(false) }
+    var rankScope by remember { mutableStateOf("overall") }
+    var leaderboard by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
+    var myRank by remember { mutableStateOf<Int?>(null) }
+    var rankLoading by remember { mutableStateOf(false) }
 
-    // Online room state & emotes
+    var friends by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
+    var friendRequests by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
+    var friendSearch by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
+    var joinCodeInput by remember { mutableStateOf(initialJoinCode ?: "") }
+
+    // Setup state
+    var setupGame by remember { mutableStateOf("chess") }
+    var setupTimeControl by remember { mutableStateOf("5+0") }
+    var setupBotDifficulty by remember { mutableStateOf(BotDifficulty.MEDIUM) }
+    var setupBotColor by remember { mutableStateOf("w") } // w, b, random
+
+    // Live Match state (online or local bot)
     var onlineRoom by remember { mutableStateOf<OnlineRoomSnapshot?>(null) }
+    var isLocalBot by remember { mutableStateOf(false) }
+    var localGameType by remember { mutableStateOf("chess") }
+    var localPlayerColor by remember { mutableStateOf(PlayerColor.W) }
+    var localChess by remember { mutableStateOf(ChessEngine.initialState()) }
+    var localShashka by remember { mutableStateOf(ShashkaEngine.initialState()) }
+    var chessUndoStack by remember { mutableStateOf<List<ChessState>>(emptyList()) }
+    var shashkaUndoStack by remember { mutableStateOf<List<ShashkaState>>(emptyList()) }
+    var localWhiteTimeMs by remember { mutableStateOf(300_000L) }
+    var localBlackTimeMs by remember { mutableStateOf(300_000L) }
+
     var selectedSquare by remember { mutableStateOf<String?>(null) }
-    var joinCodeInput by remember { mutableStateOf(initialJoinCode.orEmpty()) }
-    var activeEmote by remember { mutableStateOf<EmoteEvent?>(null) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastMove by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var hintMove by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var boardFlipped by remember { mutableStateOf(false) }
+    var showAnalysis by remember { mutableStateOf(false) }
+    var showKingInfo by remember { mutableStateOf(false) }
+    var showGameSettings by remember { mutableStateOf(false) }
+    var showResignDialog by remember { mutableStateOf(false) }
+    var showEmoteDialog by remember { mutableStateOf(false) }
+    var emotesMuted by remember { mutableStateOf(false) }
+    var activeEmoteBanner by remember { mutableStateOf<String?>(null) }
 
     // Modals
-    var showMovesDialog by remember { mutableStateOf(false) }
-    var showEmotesDialog by remember { mutableStateOf(false) }
-    var showResignConfirm by remember { mutableStateOf(false) }
     var showAuthDialog by remember { mutableStateOf(false) }
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showAppSettingsDialog by remember { mutableStateOf(false) }
+    var showDailyDialog by remember { mutableStateOf(false) }
+    var dailyState by remember { mutableStateOf<ChessState?>(null) }
+    var dailySelected by remember { mutableStateOf<String?>(null) }
+    var dailyFeedback by remember { mutableStateOf<String?>(null) }
+    var dailyShowHint by remember { mutableStateOf(false) }
+    var searchElapsed by remember { mutableStateOf(0) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
 
-    // Ranking state
-    var rankingGame by remember { mutableStateOf("shashka") }
-    var leaderboard by remember { mutableStateOf<List<UserProfile>>(emptyList()) }
-    var loadingLeaderboard by remember { mutableStateOf(false) }
-    var leaderboardError by remember { mutableStateOf(false) }
-
-    val p = if (isNight) NightClub else DayClub
-    fun t(key: String) = Strings.get(locale, key)
-
-    fun formatEmoteLabel(raw: String): String = when (raw) {
-        "nice_move" -> t("emote_nice_move")
-        "good_luck" -> t("emote_good_luck")
-        "well_played" -> t("emote_well_played")
-        "thanks" -> t("emote_thanks")
-        else -> raw
-    }
-
-    fun playClick(capture: Boolean = false) {
-        if (!soundEnabled) return
-        runCatching {
-            toneGen?.startTone(
-                if (capture) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP,
-                45
-            )
+    fun toast(msg: String) {
+        statusBanner = msg
+        scope.launch {
+            delay(2800)
+            if (statusBanner == msg) statusBanner = null
         }
     }
 
     fun startLocalBotMatch() {
-        playMode = "bot"
+        val initMs = when (setupTimeControl) {
+            "1+0" -> 60_000L
+            "3+2" -> 180_000L
+            "10+0" -> 600_000L
+            else -> 300_000L
+        }
+        val color = when (setupBotColor) {
+            "b" -> PlayerColor.B
+            "random" -> if (Math.random() < 0.5) PlayerColor.W else PlayerColor.B
+            else -> PlayerColor.W
+        }
         onlineRoom = null
-        selectedSquare = null
-        flipped = false
-        localShashka = ShashkaEngine.initialState()
+        isLocalBot = true
+        localGameType = setupGame
+        localPlayerColor = color
         localChess = ChessEngine.initialState()
-        shashkaUndoStack = emptyList()
+        localShashka = ShashkaEngine.initialState()
         chessUndoStack = emptyList()
-        statusMessage = null
-        activeScreen = AppScreen.ARENA
+        shashkaUndoStack = emptyList()
+        localWhiteTimeMs = initMs
+        localBlackTimeMs = initMs
+        selectedSquare = null
+        lastMove = null
+        hintMove = null
+        boardFlipped = false
+        showAnalysis = false
+        showKingInfo = false
+        overlay = OverlayMode.ARENA
     }
 
-    fun undoBotMove() {
-        if (playMode != "bot" || botThinking) return
-        if (selectedGame == "shashka" && shashkaUndoStack.isNotEmpty()) {
-            localShashka = shashkaUndoStack.last()
-            shashkaUndoStack = shashkaUndoStack.dropLast(1)
-            selectedSquare = null
-        } else if (selectedGame == "chess" && chessUndoStack.isNotEmpty()) {
-            localChess = chessUndoStack.last()
-            chessUndoStack = chessUndoStack.dropLast(1)
-            selectedSquare = null
-        }
-    }
+    // Bootstrap auth + socket + home data
+    LaunchedEffect(serverUrl) {
+        val authRes = client.ensureGuest(serverUrl, token)
+        if (authRes != null) {
+            token = authRes.first
+            profile = authRes.second
+            prefs.edit().putString("auth_token", authRes.first).apply()
 
-    fun refreshLeaderboard() {
-        scope.launch {
-            loadingLeaderboard = true
-            leaderboardError = false
-            val res = runCatching { client.fetchLeaderboard(serverUrl, rankingGame) }
-            if (res.isSuccess) leaderboard = res.getOrDefault(emptyList())
-            else leaderboardError = true
-            loadingLeaderboard = false
-        }
-    }
-
-    // Live clock & matchmaking timer ticker
-    LaunchedEffect(activeScreen, searching) {
-        if (searching) searchElapsedSec = 0
-        while (activeScreen == AppScreen.ARENA || searching) {
-            delay(500)
-            nowMs = System.currentTimeMillis()
-        }
-    }
-    LaunchedEffect(searching) {
-        while (searching) {
-            delay(1000)
-            searchElapsedSec += 1
-        }
-    }
-
-    // Optional 30-min Break / Prayer reminder (OFF by default)
-    LaunchedEffect(breakReminders) {
-        if (!breakReminders) return@LaunchedEffect
-        while (breakReminders) {
-            delay(30 * 60 * 1000L)
-            showBreakDialog = true
-        }
-    }
-
-    // Auto-dismiss incoming emote banner
-    LaunchedEffect(activeEmote) {
-        if (activeEmote != null) {
-            delay(2800)
-            activeEmote = null
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        val result = client.ensureGuest(serverUrl, token)
-        if (result != null) {
-            token = result.first
-            user = result.second
-            prefs.edit().putString("token", result.first).apply()
             client.connectSocket(
                 baseUrl = serverUrl,
-                token = result.first,
-                onQueue = { isSearching ->
-                    scope.launch {
-                        searching = isSearching
-                        if (isSearching) activeScreen = AppScreen.MATCHMAKING
+                token = authRes.first,
+                onQueue = { searching ->
+                    if (searching) {
+                        searchElapsed = 0
+                        overlay = OverlayMode.MATCHMAKING
                     }
                 },
                 onRoom = { snap ->
-                    scope.launch {
-                        searching = false
-                        onlineRoom = snap
-                        playMode = "online"
-                        flipped = false
-                        selectedGame = snap.gameType
-                        selectedSquare = null
-                        statusMessage = null
-                        activeScreen = AppScreen.ARENA
-                    }
+                    onlineRoom = snap
+                    isLocalBot = false
+                    selectedSquare = null
+                    hintMove = null
+                    overlay = OverlayMode.ARENA
                 },
                 onEmote = { ev ->
-                    scope.launch {
-                        if (!emotesMuted) activeEmote = ev
+                    if (!emotesMuted) {
+                        activeEmoteBanner = Strings.get(locale, ev.emote)
                     }
                 },
-                onError = { code ->
-                    scope.launch {
-                        statusMessage = code
-                        if (code == "RANKED_REQUIRES_LOGIN") showAuthDialog = true
-                    }
-                }
+                onError = { err -> toast(err) }
             )
             if (!initialJoinCode.isNullOrBlank()) {
                 client.joinRoom(initialJoinCode)
             }
         }
+        val (cnt, list) = client.fetchOnlinePlayers(serverUrl)
+        onlineCount = cnt
+        onlinePlayers = list
+        dailyChallenge = client.fetchDailyChallenge(serverUrl, token)
+        tournaments = client.fetchTournaments(serverUrl, token)
     }
 
-    LaunchedEffect(activeScreen, rankingGame) {
-        if (activeScreen == AppScreen.RANKING) {
-            refreshLeaderboard()
+    // Clear emote banner after 2.5s
+    LaunchedEffect(activeEmoteBanner) {
+        if (activeEmoteBanner != null) {
+            delay(2500)
+            activeEmoteBanner = null
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            client.disconnect()
-            toneGen?.release()
+    // Search elapsed timer
+    LaunchedEffect(overlay) {
+        if (overlay == OverlayMode.MATCHMAKING) {
+            while (overlay == OverlayMode.MATCHMAKING) {
+                delay(1000)
+                searchElapsed += 1
+            }
         }
     }
 
-    val activeGameType = if (playMode == "online" && onlineRoom != null) onlineRoom!!.gameType else selectedGame
-    val activeTurn = when {
-        playMode == "online" && onlineRoom != null -> onlineRoom!!.turn
-        activeGameType == "shashka" -> localShashka.turn
-        else -> localChess.turn
-    }
-    val myColor: PlayerColor = when {
-        playMode == "online" && onlineRoom != null && user != null -> {
-            if (onlineRoom!!.black?.id == user!!.id) PlayerColor.B else PlayerColor.W
+    // Load leaderboard on tab/scope change
+    LaunchedEffect(activeTab, rankScope) {
+        if (activeTab == BottomTab.RANKINGS) {
+            rankLoading = true
+            val (players, rank) = client.fetchLeaderboard(serverUrl, rankScope, token)
+            leaderboard = players
+            myRank = rank
+            rankLoading = false
         }
-        else -> PlayerColor.W
     }
-    val orientation = if (!flipped) myColor else myColor.opposite()
 
-    val currentShashkaBoard = when {
-        playMode == "online" && onlineRoom?.shashkaBoard != null -> onlineRoom!!.shashkaBoard
-        else -> localShashka.board
+    // Load friends on tab change
+    LaunchedEffect(activeTab, token) {
+        val tok = token
+        if (activeTab == BottomTab.FRIENDS && tok != null) {
+            val (fList, rList) = client.fetchFriends(serverUrl, tok)
+            friends = fList
+            friendRequests = rList
+        }
     }
-    val currentChessBoard = remember(playMode, onlineRoom?.chessFen, localChess) {
-        if (playMode == "online" && onlineRoom?.chessFen != null) {
-            ChessEngine.fromFen(onlineRoom!!.chessFen!!).board
+
+    // Local Bot AI turn + clock
+    LaunchedEffect(isLocalBot, overlay, localGameType, localChess, localShashka) {
+        if (!isLocalBot || overlay != OverlayMode.ARENA) return@LaunchedEffect
+        val status = if (localGameType == "chess") localChess.status else localShashka.status
+        val turn = if (localGameType == "chess") localChess.turn else localShashka.turn
+        if (status == "active" && turn != localPlayerColor) {
+            delay(380)
+            if (localGameType == "chess") {
+                val mv = ChessEngine.chooseBotMove(localChess, setupBotDifficulty)
+                if (mv != null) {
+                    val next = ChessEngine.applyMove(localChess, mv.from, mv.to, mv.promotion)
+                    if (next != null) {
+                        localChess = next
+                        lastMove = mv.from to mv.to
+                    }
+                }
+            } else {
+                val steps = ShashkaEngine.chooseBotTurn(localShashka, setupBotDifficulty)
+                if (!steps.isNullOrEmpty()) {
+                    var st = localShashka
+                    for (s in steps) {
+                        st = ShashkaEngine.applyStep(st, s.first, s.second)?.first ?: break
+                        lastMove = s.first to s.second
+                    }
+                    localShashka = st
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isLocalBot, overlay) {
+        if (!isLocalBot || overlay != OverlayMode.ARENA) return@LaunchedEffect
+        while (isLocalBot && overlay == OverlayMode.ARENA) {
+            delay(1000)
+            val status = if (localGameType == "chess") localChess.status else localShashka.status
+            if (status == "active") {
+                val turn = if (localGameType == "chess") localChess.turn else localShashka.turn
+                if (turn == PlayerColor.W) localWhiteTimeMs = (localWhiteTimeMs - 1000L).coerceAtLeast(0L)
+                else localBlackTimeMs = (localBlackTimeMs - 1000L).coerceAtLeast(0L)
+            }
+        }
+    }
+
+    // =========================================================================
+    // FULL-SCREEN OVERLAYS: ARENA, MATCHMAKING, BOT SETUP, TOURNAMENTS
+    // =========================================================================
+    if (overlay == OverlayMode.ARENA) {
+        val gameType = if (isLocalBot) localGameType else (onlineRoom?.gameType ?: "chess")
+        val isChess = gameType == "chess"
+        val myColor = if (isLocalBot) {
+            localPlayerColor
         } else {
-            localChess.board
+            if (onlineRoom?.black?.id == profile?.id) PlayerColor.B else PlayerColor.W
         }
-    }
-    val currentChessInCheck = if (playMode == "online" && onlineRoom != null) {
-        onlineRoom!!.chessInCheck
-    } else localChess.inCheck
-
-    val activeStatus = when {
-        playMode == "online" && onlineRoom != null -> onlineRoom!!.status
-        activeGameType == "shashka" -> localShashka.status
-        else -> localChess.status
-    }
-    val activeMoves = when {
-        playMode == "online" && onlineRoom != null -> onlineRoom!!.moves
-        activeGameType == "shashka" -> localShashka.moves
-        else -> localChess.moves
-    }
-
-    val canInteract = activeStatus == "active" && activeTurn == myColor && !botThinking
-
-    val effectiveSelected = remember(playMode, onlineRoom, localShashka, selectedSquare, activeGameType) {
-        if (activeGameType == "shashka") {
-            val chain = if (playMode == "online") onlineRoom?.shashkaChain else localShashka.chainSquare?.let { it.r to it.c }
-            if (chain != null) ShashkaEngine.coordToSq(Coord(chain.first, chain.second)) else selectedSquare
-        } else selectedSquare
-    }
-
-    val legalTargets = remember(
-        canInteract, activeGameType, effectiveSelected, playMode, onlineRoom, localShashka, localChess
-    ) {
-        if (!canInteract || effectiveSelected == null) return@remember emptyMap<String, Boolean>()
-        if (activeGameType == "shashka") {
-            val board = currentShashkaBoard ?: return@remember emptyMap()
-            val chain = if (playMode == "online") onlineRoom?.shashkaChain?.let { Coord(it.first, it.second) } else localShashka.chainSquare
-            val st = ShashkaState(board = board, turn = activeTurn, chainSquare = chain, status = "active")
-            ShashkaEngine.getLegalSteps(st)
-                .filter { it.from == effectiveSelected }
-                .associate { it.to to it.isCapture }
+        val orientation = if (boardFlipped) myColor.opposite() else myColor
+        val roomChessState = remember(onlineRoom?.chessFen) {
+            onlineRoom?.chessFen?.let { ChessEngine.fromFen(it) }
+        }
+        val turn = if (isLocalBot) {
+            if (isChess) localChess.turn else localShashka.turn
         } else {
-            val st = if (playMode == "online" && onlineRoom?.chessFen != null) {
-                ChessEngine.fromFen(onlineRoom!!.chessFen!!)
-            } else localChess
-            ChessEngine.getLegalMoves(st, effectiveSelected).associate { it.to to it.isCapture }
+            onlineRoom?.turn ?: PlayerColor.W
         }
-    }
+        val status = if (isLocalBot) {
+            if (isChess) localChess.status else localShashka.status
+        } else {
+            onlineRoom?.status ?: "active"
+        }
+        val isMyTurn = status == "active" && turn == myColor
+        val myTimeMs = if (isLocalBot) {
+            if (myColor == PlayerColor.W) localWhiteTimeMs else localBlackTimeMs
+        } else {
+            if (myColor == PlayerColor.W) onlineRoom?.whiteTimeMs ?: 300_000L else onlineRoom?.blackTimeMs ?: 300_000L
+        }
+        val oppTimeMs = if (isLocalBot) {
+            if (myColor == PlayerColor.W) localBlackTimeMs else localWhiteTimeMs
+        } else {
+            if (myColor == PlayerColor.W) onlineRoom?.blackTimeMs ?: 300_000L else onlineRoom?.whiteTimeMs ?: 300_000L
+        }
+        val activeClockMs = if (turn == myColor) myTimeMs else oppTimeMs
 
-    val mandatorySources = remember(canInteract, activeGameType, playMode, onlineRoom, localShashka) {
-        if (!canInteract || activeGameType != "shashka") return@remember emptySet<String>()
-        val board = currentShashkaBoard ?: return@remember emptySet()
-        val chain = if (playMode == "online") onlineRoom?.shashkaChain?.let { Coord(it.first, it.second) } else localShashka.chainSquare
-        val st = ShashkaState(board = board, turn = activeTurn, chainSquare = chain, status = "active")
-        ShashkaEngine.getLegalSteps(st).filter { it.isCapture }.map { it.from }.toSet()
-    }
+        val oppName = if (isLocalBot) {
+            if (isChess) "ChessPro Bot" else "Checkers Bot"
+        } else {
+            if (myColor == PlayerColor.W) onlineRoom?.black?.username ?: "Waiting..." else onlineRoom?.white?.username ?: "Opponent"
+        }
+        val oppSub = if (isLocalBot) {
+            setupBotDifficulty.label
+        } else {
+            "${if (myColor == PlayerColor.W) onlineRoom?.black?.rating ?: 1200 else onlineRoom?.white?.rating ?: 1200} ELO"
+        }
 
-    fun triggerLocalBotIfNeeded(nextIsShashka: Boolean) {
-        scope.launch {
-            botThinking = true
-            delay(320)
-            if (nextIsShashka) {
-                val steps = ShashkaEngine.chooseBotTurn(localShashka, botDifficulty)
-                if (steps != null) {
-                    for ((idx, pair) in steps.withIndex()) {
-                        val res = ShashkaEngine.applyStep(localShashka, pair.first, pair.second)
-                        if (res != null) {
-                            localShashka = res.first
-                            playClick(true)
+        // Legal targets & mandatory sources
+        val legalTargets: Map<String, Boolean> = remember(selectedSquare, isMyTurn, isChess, localChess, localShashka, onlineRoom) {
+            if (!isMyTurn || selectedSquare == null) emptyMap()
+            else if (isChess) {
+                val st = if (isLocalBot) localChess else roomChessState
+                if (st == null) emptyMap()
+                else ChessEngine.getLegalMoves(st).filter { it.from == selectedSquare }.associate { it.to to it.isCapture }
+            } else {
+                val st = if (isLocalBot) localShashka else onlineRoom?.shashkaBoard?.let {
+                    ShashkaState(board = it, turn = turn, chainSquare = onlineRoom?.shashkaChain?.let { p -> Coord(p.first, p.second) })
+                }
+                if (st == null) emptyMap()
+                else ShashkaEngine.getLegalSteps(st).filter { it.from == selectedSquare }.associate { it.to to it.isCapture }
+            }
+        }
+
+        val mandatorySources: Set<String> = remember(isMyTurn, isChess, localShashka, onlineRoom) {
+            if (!isMyTurn || isChess) emptySet()
+            else {
+                val st = if (isLocalBot) localShashka else onlineRoom?.shashkaBoard?.let {
+                    ShashkaState(board = it, turn = turn, chainSquare = onlineRoom?.shashkaChain?.let { p -> Coord(p.first, p.second) })
+                }
+                if (st == null) emptySet()
+                else ShashkaEngine.getLegalSteps(st).filter { it.isCapture }.map { it.from }.toSet()
+            }
+        }
+
+        val evalCp = remember(isChess, localChess, localShashka, roomChessState) {
+            if (isChess) {
+                val st = if (isLocalBot) localChess else roomChessState
+                if (st != null) ChessEngine.evaluateWhite(st) else 0
+            } else {
+                if (isLocalBot) ShashkaEngine.evaluateWhite(localShashka) else 0
+            }
+        }
+
+        val bgBrush = if (isChess) {
+            Brush.verticalGradient(listOf(Color(0xFF132240), BgDeep))
+        } else {
+            Brush.verticalGradient(listOf(Color(0xFF0A2E23), Color(0xFF061512)))
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(bgBrush)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Top Battle HUD
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // Left: Back + Player
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(BgCard)
+                                    .border(1.dp, BorderMain, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        overlay = OverlayMode.NONE
+                                        isLocalBot = false
+                                        onlineRoom = null
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                            }
+                            Column {
+                                Text(
+                                    text = profile?.username ?: "Player",
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "★ ${if (isChess) profile?.eloChess ?: 1200 else profile?.eloShashka ?: 1200}",
+                                    color = GoldBright,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
-                        if (idx < steps.lastIndex) delay(240)
+
+                        // Center: Clock + Turn Pill
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(BgNavy.copy(alpha = 0.92f))
+                                .border(
+                                    1.2.dp,
+                                    if (isChess) GoldPrimary.copy(alpha = 0.5f) else EmeraldPrimary.copy(alpha = 0.55f),
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = formatClockMs(activeClockMs),
+                                color = TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = when {
+                                    status == "waiting" -> "Waiting..."
+                                    status != "active" -> "Finished"
+                                    isMyTurn -> "• Your Turn"
+                                    else -> "• Opponent"
+                                },
+                                color = if (isMyTurn) (if (isChess) GoldBright else EmeraldBright) else TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        // Right: Opponent
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 6.dp)) {
+                                Text(
+                                    text = oppName,
+                                    color = TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(text = oppSub, color = TextSecondary, fontSize = 11.sp)
+                            }
+                            if (isLocalBot) {
+                                Image(
+                                    painter = painterResource(R.drawable.ai_robot),
+                                    contentDescription = "Bot",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, InfoBlue, CircleShape)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(BgElevated)
+                                        .border(1.dp, BorderMain, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(oppName.take(1).uppercase(), color = TextPrimary, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // Waiting friend code strip
+                    if (onlineRoom?.status == "waiting") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(BgCard)
+                                .border(1.dp, EmeraldPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Code: ${onlineRoom?.code}",
+                                color = GoldBright,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "Copy Link",
+                                color = EmeraldBright,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.clickable {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("Invite", "$serverUrl/play/${onlineRoom?.code}"))
+                                    toast("Invite link copied!")
+                                }
+                            )
+                        }
+                    }
+
+                    // Analysis bar
+                    if (showAnalysis) {
+                        val evalText = if (abs(evalCp) >= 50_000) {
+                            if (evalCp > 0) "+M" else "-M"
+                        } else {
+                            "%+.1f".format(evalCp / 100f)
+                        }
+                        val pct = (0.5f + evalCp / 2400f).coerceIn(0.08f, 0.92f)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BgCard)
+                                .border(1.dp, BorderMain, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(evalText, color = GoldBright, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(BorderMuted)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(pct)
+                                        .fillMaxHeight()
+                                        .background(if (isChess) GoldPrimary else EmeraldPrimary)
+                                )
+                            }
+                            Text("Eval", color = TextSecondary, fontSize = 11.sp)
+                        }
+                    }
+
+                    if (showKingInfo && !isChess) {
+                        Text(
+                            text = "Uzbekistan Shashka: mandatory captures (including backward), multi-jumps, and flying Damka across diagonals.",
+                            color = EmeraldBright,
+                            fontSize = 11.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BgCard)
+                                .border(1.dp, EmeraldPrimary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .padding(10.dp)
+                        )
+                    }
+
+                    if (activeEmoteBanner != null) {
+                        Text(
+                            text = activeEmoteBanner!!,
+                            color = GoldBright,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BgCard)
+                                .border(1.dp, GoldPrimary, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
                     }
                 }
-            } else {
-                val m = ChessEngine.chooseBotMove(localChess, botDifficulty)
-                if (m != null) {
-                    ChessEngine.applyMove(localChess, m.from, m.to, m.promotion)?.let {
-                        localChess = it
-                        playClick(m.isCapture)
+
+                // 8x8 Interactive Board
+                MarbleBoard(
+                    gameType = gameType,
+                    orientation = orientation,
+                    turn = turn,
+                    canInteract = isMyTurn,
+                    shashkaBoard = if (isLocalBot) localShashka.board else onlineRoom?.shashkaBoard,
+                    chessBoard = if (isLocalBot) localChess.board else roomChessState?.board,
+                    chessInCheck = if (isLocalBot) localChess.inCheck else (onlineRoom?.chessInCheck ?: false),
+                    selectedSquare = selectedSquare,
+                    legalTargets = legalTargets,
+                    mandatorySources = mandatorySources,
+                    lastMove = lastMove,
+                    hintMove = hintMove,
+                    isNight = true,
+                    onSquareTap = { sq ->
+                        if (!isMyTurn) return@MarbleBoard
+                        hintMove = null
+                        if (selectedSquare != null && legalTargets.containsKey(sq)) {
+                            if (isLocalBot) {
+                                if (isChess) {
+                                    val prev = localChess
+                                    val next = ChessEngine.applyMove(prev, selectedSquare!!, sq, 'q')
+                                    if (next != null) {
+                                        chessUndoStack = chessUndoStack + prev
+                                        localChess = next
+                                        lastMove = selectedSquare!! to sq
+                                        selectedSquare = null
+                                    }
+                                } else {
+                                    val prev = localShashka
+                                    val next = ShashkaEngine.applyStep(prev, selectedSquare!!, sq)?.first
+                                    if (next != null) {
+                                        shashkaUndoStack = shashkaUndoStack + prev
+                                        localShashka = next
+                                        lastMove = selectedSquare!! to sq
+                                        selectedSquare = if (next.chainSquare != null) sq else null
+                                    }
+                                }
+                            } else {
+                                onlineRoom?.let { r ->
+                                    client.sendMove(r.roomId, selectedSquare!!, sq, if (isChess) 'q' else null)
+                                    lastMove = selectedSquare!! to sq
+                                    selectedSquare = null
+                                }
+                            }
+                        } else {
+                            if (isChess) {
+                                val st = if (isLocalBot) localChess else roomChessState
+                                val hasMoves = st != null && ChessEngine.getLegalMoves(st).any { it.from == sq }
+                                selectedSquare = if (hasMoves) sq else null
+                            } else {
+                                val st = if (isLocalBot) localShashka else onlineRoom?.shashkaBoard?.let {
+                                    ShashkaState(board = it, turn = turn, chainSquare = onlineRoom?.shashkaChain?.let { p -> Coord(p.first, p.second) })
+                                }
+                                val hasSteps = st != null && ShashkaEngine.getLegalSteps(st).any { it.from == sq }
+                                selectedSquare = if (hasSteps) sq else null
+                            }
+                        }
+                    }
+                )
+
+                // Bottom 4-Action Battle Dock + Stats Strip
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(BgCard)
+                            .border(1.dp, BorderMain, RoundedCornerShape(18.dp))
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceAround
+                    ) {
+                        ArenaActionButton(
+                            icon = Icons.Rounded.Undo,
+                            label = "Undo",
+                            tint = if (isLocalBot) TextPrimary else TextMuted,
+                            onClick = {
+                                if (!isLocalBot) {
+                                    toast("Undo is available vs Bot")
+                                } else if (isChess && chessUndoStack.isNotEmpty()) {
+                                    localChess = chessUndoStack.last()
+                                    chessUndoStack = chessUndoStack.dropLast(1)
+                                    selectedSquare = null
+                                } else if (!isChess && shashkaUndoStack.isNotEmpty()) {
+                                    localShashka = shashkaUndoStack.last()
+                                    shashkaUndoStack = shashkaUndoStack.dropLast(1)
+                                    selectedSquare = null
+                                }
+                            }
+                        )
+                        ArenaActionButton(
+                            icon = Icons.Rounded.Lightbulb,
+                            label = "Hint",
+                            tint = if (isChess) GoldBright else EmeraldBright,
+                            onClick = {
+                                if (!isMyTurn) return@ArenaActionButton
+                                if (isChess) {
+                                    val st = if (isLocalBot) localChess else roomChessState
+                                    val mv = st?.let { ChessEngine.chooseBotMove(it, BotDifficulty.MEDIUM) }
+                                    if (mv != null) {
+                                        hintMove = mv.from to mv.to
+                                        selectedSquare = mv.from
+                                    }
+                                } else {
+                                    val st = if (isLocalBot) localShashka else onlineRoom?.shashkaBoard?.let {
+                                        ShashkaState(board = it, turn = turn, chainSquare = onlineRoom?.shashkaChain?.let { p -> Coord(p.first, p.second) })
+                                    }
+                                    val steps = st?.let { ShashkaEngine.chooseBotTurn(it, BotDifficulty.MEDIUM) }
+                                    if (!steps.isNullOrEmpty()) {
+                                        hintMove = steps.first().first to steps.first().second
+                                        selectedSquare = steps.first().first
+                                    }
+                                }
+                            }
+                        )
+                        if (isChess) {
+                            ArenaActionButton(
+                                icon = Icons.Rounded.BarChart,
+                                label = "Analysis",
+                                tint = if (showAnalysis) GoldBright else TextPrimary,
+                                onClick = { showAnalysis = !showAnalysis }
+                            )
+                        } else {
+                            ArenaActionButton(
+                                icon = Icons.Rounded.WorkspacePremium,
+                                label = "King",
+                                tint = if (showKingInfo) EmeraldBright else GoldBright,
+                                onClick = { showKingInfo = !showKingInfo }
+                            )
+                        }
+                        ArenaActionButton(
+                            icon = Icons.Rounded.Settings,
+                            label = "Settings",
+                            tint = TextPrimary,
+                            onClick = { showGameSettings = true }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(BgNavy.copy(alpha = 0.92f))
+                            .border(1.dp, BorderMuted, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("🏆 Streak: ${profile?.winStreak ?: 0}", color = GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "★ ${if (isChess) profile?.eloChess ?: 1200 else profile?.eloShashka ?: 1200} ELO",
+                            color = SuccessGreen,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("Games: ${profile?.gamesPlayed ?: 0}", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
-            botThinking = false
+
+            // Game Settings Dialog
+            if (showGameSettings) {
+                AlertDialog(
+                    onDismissRequest = { showGameSettings = false },
+                    containerColor = BgCard,
+                    title = { Text("Match Controls", color = TextPrimary, fontWeight = FontWeight.ExtraBold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { boardFlipped = !boardFlipped; showGameSettings = false },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Flip Board", color = TextPrimary) }
+                            if (onlineRoom != null) {
+                                OutlinedButton(
+                                    onClick = { showGameSettings = false; showEmoteDialog = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Quick Emotes", color = GoldBright) }
+                                OutlinedButton(
+                                    onClick = {
+                                        onlineRoom?.let { client.offerDraw(it.roomId) }
+                                        showGameSettings = false
+                                        toast("Draw offer sent")
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Offer Draw", color = TextPrimary) }
+                            }
+                            if (status == "active") {
+                                Button(
+                                    onClick = { showGameSettings = false; showResignDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Resign Match", color = Color.White, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showGameSettings = false }) { Text("Close", color = TextSecondary) }
+                    }
+                )
+            }
+
+            if (showEmoteDialog && onlineRoom != null) {
+                val emotes = listOf("emote_nice_move", "emote_well_played", "emote_good_luck", "emote_thanks")
+                AlertDialog(
+                    onDismissRequest = { showEmoteDialog = false },
+                    containerColor = BgCard,
+                    title = { Text("Quick Emotes", color = TextPrimary, fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            emotes.forEach { ek ->
+                                OutlinedButton(
+                                    onClick = {
+                                        client.sendEmote(onlineRoom!!.roomId, ek)
+                                        showEmoteDialog = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(Strings.get(locale, ek), color = GoldBright) }
+                            }
+                            TextButton(onClick = { emotesMuted = !emotesMuted }) {
+                                Text(if (emotesMuted) "Unmute Emotes" else "Mute Emotes", color = TextSecondary)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showEmoteDialog = false }) { Text("Close", color = TextSecondary) }
+                    }
+                )
+            }
+
+            if (showResignDialog) {
+                AlertDialog(
+                    onDismissRequest = { showResignDialog = false },
+                    containerColor = BgCard,
+                    title = { Text("Resign this match?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+                    text = { Text("Your opponent will win immediately.", color = TextSecondary) },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showResignDialog = false
+                                if (isLocalBot) {
+                                    val winStatus = if (myColor == PlayerColor.W) "black_wins" else "white_wins"
+                                    if (isChess) localChess = localChess.copy(status = winStatus)
+                                    else localShashka = localShashka.copy(status = winStatus)
+                                } else {
+                                    onlineRoom?.let { client.resign(it.roomId) }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = DangerRed)
+                        ) { Text("Yes, Resign", color = Color.White) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showResignDialog = false }) { Text("Keep Playing", color = TextSecondary) }
+                    }
+                )
+            }
+
+            // Post-Match Result Dialog
+            if (status != "active" && status != "waiting") {
+                val iWon = (status == "white_wins" && myColor == PlayerColor.W) ||
+                    (status == "black_wins" && myColor == PlayerColor.B)
+                AlertDialog(
+                    onDismissRequest = {},
+                    containerColor = BgCard,
+                    title = {
+                        Text(
+                            text = if (status == "draw") "Draw!" else if (iWon) "Victory!" else "Defeat",
+                            color = GoldBright,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 22.sp
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = onlineRoom?.endReason ?: "Match completed",
+                            color = TextSecondary
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                if (isLocalBot) startLocalBotMatch()
+                                else onlineRoom?.let { client.rematch(it.roomId) }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary)
+                        ) { Text("Rematch", color = BgDeep, fontWeight = FontWeight.ExtraBold) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            if (isLocalBot) overlay = OverlayMode.BOT_SETUP
+                            else {
+                                onlineRoom = null
+                                overlay = OverlayMode.NONE
+                            }
+                        }) { Text(if (isLocalBot) "Change Level" else "Home", color = TextSecondary) }
+                    }
+                )
+            }
         }
+        return
     }
 
-    fun onSquareTap(sq: String) {
-        if (!canInteract) return
-        if (effectiveSelected != null && legalTargets.containsKey(sq)) {
-            val isCap = legalTargets[sq] == true
-            if (playMode == "online" && onlineRoom != null) {
-                client.sendMove(onlineRoom!!.roomId, effectiveSelected, sq, if (activeGameType == "chess") 'q' else null)
-                playClick(isCap)
-                selectedSquare = null
-            } else if (activeGameType == "shashka") {
-                if (localShashka.chainSquare == null) {
-                    shashkaUndoStack = (shashkaUndoStack + localShashka).takeLast(20)
-                }
-                val res = ShashkaEngine.applyStep(localShashka, effectiveSelected, sq)
-                if (res != null) {
-                    localShashka = res.first
-                    playClick(isCap)
-                    selectedSquare = null
-                    if (res.second && localShashka.status == "active") {
-                        triggerLocalBotIfNeeded(true)
+    if (overlay == OverlayMode.MATCHMAKING) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BgDeep)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(BgCard)
+                    .border(1.2.dp, GoldPrimary.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Text(
+                    text = "Matching Opponent • %d:%02d".format(searchElapsed / 60, searchElapsed % 60),
+                    color = EmeraldBright,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(GoldPrimary.copy(alpha = 0.2f))
+                                .border(2.dp, GoldBright, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text((profile?.username ?: "Y").take(1).uppercase(), color = GoldBright, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(profile?.username ?: "You", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("VS", color = GoldBright, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(BgElevated)
+                                .border(1.5.dp, BorderMain, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("?", color = TextMuted, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text("Searching...", color = TextSecondary, fontSize = 13.sp)
                     }
                 }
-            } else {
-                chessUndoStack = (chessUndoStack + localChess).takeLast(20)
-                val next = ChessEngine.applyMove(localChess, effectiveSelected, sq, 'q')
-                if (next != null) {
-                    localChess = next
-                    playClick(isCap)
-                    selectedSquare = null
-                    if (localChess.status == "active") {
-                        triggerLocalBotIfNeeded(false)
-                    }
-                }
+                OutlinedButton(
+                    onClick = {
+                        client.leaveQueue()
+                        overlay = OverlayMode.NONE
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Cancel Search", color = TextPrimary, fontWeight = FontWeight.Bold) }
             }
-            return
         }
-
-        if (activeGameType == "shashka") {
-            if ((playMode == "online" && onlineRoom?.shashkaChain != null) ||
-                (playMode == "bot" && localShashka.chainSquare != null)
-            ) return
-            val coord = ShashkaEngine.sqToCoord(sq) ?: return
-            val p = currentShashkaBoard?.get(coord.r)?.get(coord.c)
-            selectedSquare = if (ShashkaEngine.pieceColor(p) == activeTurn) sq else null
-        } else {
-            val files = "abcdefgh"
-            val col = files.indexOf(sq[0])
-            val row = 8 - (sq[1] - '0')
-            val p = currentChessBoard[row][col]
-            val pColor = when {
-                p == null -> null
-                p.isUpperCase() -> PlayerColor.W
-                else -> PlayerColor.B
-            }
-            selectedSquare = if (pColor == activeTurn) sq else null
-        }
+        return
     }
 
-    MaterialTheme(
-        colorScheme = if (isNight) darkColorScheme(
-            background = p.bgBase,
-            surface = p.surface,
-            primary = p.emeraldTop,
-            onBackground = p.text,
-            onSurface = p.text
-        ) else lightColorScheme(
-            background = p.bgBase,
-            surface = p.surface,
-            primary = p.emerald,
-            onBackground = p.text,
-            onSurface = p.text
-        )
-    ) {
-        Box(modifier = Modifier.fillMaxSize().background(p.bgBase)) {
-            // Softened Chess & Checkers Background with Vignette
-            ChessCheckersBackdrop(p = p, isNight = isNight)
+    if (overlay == OverlayMode.BOT_SETUP) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BgDeep)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgCard)
+                        .border(1.dp, BorderMain, RoundedCornerShape(12.dp))
+                        .clickable { overlay = OverlayMode.NONE },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                }
+                Column {
+                    Text("Play with Bot", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("5 AI difficulty levels • Offline", color = TextSecondary, fontSize = 12.sp)
+                }
+            }
 
-            Scaffold(
-                containerColor = Color.Transparent,
-                bottomBar = {
-                    if (activeScreen == AppScreen.HOME || activeScreen == AppScreen.RANKING || activeScreen == AppScreen.PROFILE) {
+            // Game choice
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("chess" to "Chess", "shashka" to "Checkers").forEach { (id, title) ->
+                    val selected = setupGame == id
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(BgCard)
+                            .border(
+                                1.5.dp,
+                                if (selected) (if (id == "chess") GoldPrimary else EmeraldPrimary) else BorderMain,
+                                RoundedCornerShape(16.dp)
+                            )
+                            .clickable { setupGame = id }
+                            .padding(14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(title, color = if (selected) TextPrimary else TextSecondary, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+
+            Text("AI Difficulty", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            BotDifficulty.entries.forEach { lvl ->
+                val active = setupBotDifficulty == lvl
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(BgCard)
+                        .border(
+                            1.5.dp,
+                            if (active) (if (setupGame == "chess") GoldPrimary else EmeraldPrimary) else BorderMain,
+                            RoundedCornerShape(16.dp)
+                        )
+                        .clickable { setupBotDifficulty = lvl }
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(lvl.label, color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                            Text("~${lvl.elo} ELO", color = GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(lvl.desc, color = TextSecondary, fontSize = 11.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+                        for (b in 1..5) {
+                            Box(
+                                modifier = Modifier
+                                    .width(5.dp)
+                                    .height((6 + b * 3).dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        if (b <= lvl.bars) (if (setupGame == "chess") GoldPrimary else EmeraldPrimary) else BorderMain
+                                    )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Color selector
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("w" to "White", "random" to "Random", "b" to "Black").forEach { (id, label) ->
+                    val active = setupBotColor == id
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) GoldPrimary.copy(alpha = 0.18f) else BgCard)
+                            .border(1.dp, if (active) GoldPrimary else BorderMain, RoundedCornerShape(12.dp))
+                            .clickable { setupBotColor = id }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(label, color = if (active) GoldBright else TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Time control selector
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("1+0", "3+2", "5+0", "10+0").forEach { tc ->
+                    val active = setupTimeControl == tc
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) EmeraldPrimary.copy(alpha = 0.18f) else BgCard)
+                            .border(1.dp, if (active) EmeraldPrimary else BorderMain, RoundedCornerShape(12.dp))
+                            .clickable { setupTimeControl = tc }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(tc, color = if (active) EmeraldBright else TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Button(
+                onClick = { startLocalBotMatch() },
+                colors = ButtonDefaults.buttonColors(containerColor = if (setupGame == "chess") GoldPrimary else EmeraldPrimary),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+            ) {
+                Text(
+                    text = "Start ${if (setupGame == "chess") "Chess" else "Checkers"} vs Bot",
+                    color = BgDeep,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                )
+            }
+        }
+        return
+    }
+
+    if (overlay == OverlayMode.TOURNAMENTS) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BgDeep)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BgCard)
+                        .border(1.dp, BorderMain, RoundedCornerShape(12.dp))
+                        .clickable { overlay = OverlayMode.NONE },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "Back", tint = TextPrimary)
+                }
+                Text("Tournaments", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            }
+
+            tournaments.forEach { tr ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(BgCard)
+                        .border(1.dp, BorderMain, RoundedCornerShape(18.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${if (tr.gameType == "chess") "Chess" else "Checkers"} • ${tr.timeControlId}",
+                            color = if (tr.gameType == "chess") GoldBright else EmeraldBright,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(tr.title, color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        Text("${tr.participantCount}/${tr.maxPlayers} players • Min ${tr.minElo} ELO", color = TextSecondary, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = {
+                            val tok = token ?: return@Button
+                            scope.launch {
+                                if (client.joinTournament(serverUrl, tok, tr.id)) {
+                                    toast("Registered!")
+                                    tournaments = client.fetchTournaments(serverUrl, tok)
+                                }
+                            }
+                        },
+                        enabled = !tr.joined,
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (tr.joined) "Joined" else "Join", color = BgDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // =========================================================================
+    // MAIN SCAFFOLD WITH 4-TAB BOTTOM NAVIGATION (HOME, RANKINGS, FRIENDS, PROFILE)
+    // =========================================================================
+    Scaffold(
+        containerColor = BgDeep,
+        bottomBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(BgNavy)
+                    .border(0.8.dp, BorderMuted)
+                    .navigationBarsPadding()
+                    .padding(vertical = 8.dp, horizontal = 10.dp),
+                horizontalArrangement = Arrangement.SpaceAround
+            ) {
+                BottomNavItem(Icons.Rounded.Home, "Home", activeTab == BottomTab.HOME) { activeTab = BottomTab.HOME }
+                BottomNavItem(Icons.Rounded.EmojiEvents, "Rankings", activeTab == BottomTab.RANKINGS) { activeTab = BottomTab.RANKINGS }
+                BottomNavItem(Icons.Rounded.Groups, "Friends", activeTab == BottomTab.FRIENDS) { activeTab = BottomTab.FRIENDS }
+                BottomNavItem(Icons.Rounded.Person, "Profile", activeTab == BottomTab.PROFILE) { activeTab = BottomTab.PROFILE }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .statusBarsPadding()
+        ) {
+            when (activeTab) {
+                BottomTab.HOME -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Home Header
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Brush.linearGradient(listOf(GoldBright, GoldDark))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("♛", color = BgDeep, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                                }
+                                Column {
+                                    Text("Chess &", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 19.sp)
+                                    Text("Checkers", color = GoldBright, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 19.sp)
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(BgCard)
+                                        .border(1.dp, BorderMain, RoundedCornerShape(12.dp))
+                                        .clickable { toast("Daily Challenge ready!") },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(BgCard)
+                                        .border(1.dp, BorderMain, RoundedCornerShape(12.dp))
+                                        .clickable { showAppSettingsDialog = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+
+                        // Cinematic 3D Hero Banner
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .height(195.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .border(1.dp, BorderMain, RoundedCornerShape(22.dp))
                         ) {
+                            Image(
+                                painter = painterResource(R.drawable.hero_arena),
+                                contentDescription = "Chess & Checkers 3D Arena",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color.Transparent, BgDeep.copy(alpha = 0.55f), BgDeep.copy(alpha = 0.92f))
+                                        )
+                                    )
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(SpanStyle(color = TextPrimary)) { append("Think. Play. ") }
+                                        withStyle(SpanStyle(color = GoldBright)) { append("Win.") }
+                                    },
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Two classic games. One amazing experience.",
+                                    color = TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        // 2x2 Interactive Game Cards
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HomeModeCard(
+                                modifier = Modifier.weight(1f),
+                                title = "Play Online",
+                                subtitle = "Challenge players worldwide",
+                                accent = GoldPrimary,
+                                topGradient = Color(0xFF12362C),
+                                onClick = {
+                                    setupGame = "chess"
+                                    overlay = OverlayMode.ONLINE_SETUP
+                                },
+                                iconContent = {
+                                    Text("♔", color = TextPrimary, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                                }
+                            )
+                            HomeModeCard(
+                                modifier = Modifier.weight(1f),
+                                title = "Play with Bot",
+                                subtitle = "Improve your skills vs AI",
+                                accent = EmeraldPrimary,
+                                topGradient = Color(0xFF0E383A),
+                                onClick = { overlay = OverlayMode.BOT_SETUP },
+                                iconContent = {
+                                    Image(
+                                        painter = painterResource(R.drawable.ai_robot),
+                                        contentDescription = "AI Robot",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                    )
+                                }
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HomeModeCard(
+                                modifier = Modifier.weight(1f),
+                                title = "Play Checkers",
+                                subtitle = "Classic Uzbekistan 8×8",
+                                accent = EmeraldPrimary,
+                                topGradient = Color(0xFF2E3818),
+                                onClick = {
+                                    setupGame = "shashka"
+                                    overlay = OverlayMode.ONLINE_SETUP
+                                },
+                                iconContent = {
+                                    Text("⛃⛁", color = EmeraldBright, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                                }
+                            )
+                            HomeModeCard(
+                                modifier = Modifier.weight(1f),
+                                title = "Tournaments",
+                                subtitle = "Join club competitions",
+                                accent = GoldPrimary,
+                                topGradient = Color(0xFF473110),
+                                onClick = { overlay = OverlayMode.TOURNAMENTS },
+                                iconContent = {
+                                    Image(
+                                        painter = painterResource(R.drawable.gold_trophy),
+                                        contentDescription = "Tournaments",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                    )
+                                }
+                            )
+                        }
+
+                        // Daily Challenge Strip
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(BgCard)
+                                .border(1.dp, BorderMain, RoundedCornerShape(18.dp))
+                                .clickable {
+                                    dailyChallenge?.let { dc ->
+                                        dailyState = ChessEngine.fromFen(dc.fen)
+                                        dailySelected = null
+                                        dailyFeedback = null
+                                        dailyShowHint = false
+                                        showDailyDialog = true
+                                    }
+                                }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(GoldPrimary.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = GoldBright)
+                                }
+                                Column {
+                                    Text("Daily Challenge", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                                    Text(
+                                        text = dailyChallenge?.title ?: "Solve today's tactical puzzle!",
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.linearGradient(listOf(GoldBright, GoldPrimary)))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = if (dailyChallenge?.completed == true) "Solved" else "Play ›",
+                                    color = BgDeep,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        // Live Online Players Strip
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(BgCard)
+                                .border(1.dp, BorderMain, RoundedCornerShape(18.dp))
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(EmeraldPrimary.copy(alpha = 0.15f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Groups, contentDescription = null, tint = EmeraldBright)
+                                }
+                                Column {
+                                    Text("Online Players", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                                    Text("● $onlineCount online now", color = SuccessGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Text(
+                                text = "${onlinePlayers.size} active ›",
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                BottomTab.RANKINGS -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = GoldBright)
+                                Text("Rankings", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Text(
+                                text = "Refresh",
+                                color = GoldBright,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    scope.launch {
+                                        rankLoading = true
+                                        val (p, r) = client.fetchLeaderboard(serverUrl, rankScope, token)
+                                        leaderboard = p
+                                        myRank = r
+                                        rankLoading = false
+                                    }
+                                }
+                            )
+                        }
+
+                        // Filter Tabs: Overall / Chess / Checkers
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("overall" to "Overall", "chess" to "Chess", "shashka" to "Checkers").forEach { (id, lbl) ->
+                                val active = rankScope == id
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(if (active) GoldPrimary else BgCard)
+                                        .border(1.dp, if (active) GoldBright else BorderMain, RoundedCornerShape(20.dp))
+                                        .clickable { rankScope = id }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(lbl, color = if (active) BgDeep else TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+
+                        if (rankLoading) {
+                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = GoldPrimary)
+                            }
+                        } else if (leaderboard.isEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(BgCard)
+                                    .border(1.dp, BorderMain, RoundedCornerShape(18.dp))
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("No ranked players yet", color = TextPrimary, fontWeight = FontWeight.Bold)
+                                Text("Sign in and play online to claim #1!", color = TextSecondary, fontSize = 12.sp)
+                                Button(
+                                    onClick = { showAuthDialog = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary)
+                                ) { Text("Create Account", color = BgDeep, fontWeight = FontWeight.ExtraBold) }
+                            }
+                        } else {
+                            // Top 3 Podium
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                                listOf(1 to 2, 0 to 1, 2 to 3).forEach { (idx, pos) ->
+                                    val p = leaderboard.getOrNull(idx)
+                                    if (p != null) {
+                                        val elo = when (rankScope) {
+                                            "chess" -> p.eloChess
+                                            "shashka" -> p.eloShashka
+                                            else -> p.overallElo
+                                        }
+                                        val accent = when (pos) {
+                                            1 -> GoldBright
+                                            2 -> Color(0xFFCBD5E1)
+                                            else -> Color(0xFFEA9B52)
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(BgCard)
+                                                .border(1.4.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                                                .padding(vertical = if (pos == 1) 16.dp else 10.dp, horizontal = 6.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Text("#$pos", color = accent, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                            Text(p.username, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("★ $elo", color = GoldBright, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                itemsIndexed(leaderboard.drop(3)) { i, p ->
+                                    val elo = when (rankScope) {
+                                        "chess" -> p.eloChess
+                                        "shashka" -> p.eloShashka
+                                        else -> p.overallElo
+                                    }
+                                    val delta = if (rankScope == "shashka") p.lastEloDeltaShashka else p.lastEloDeltaChess
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(BgCard)
+                                            .border(
+                                                1.dp,
+                                                if (p.id == profile?.id) GoldPrimary else BorderMuted,
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Text("${i + 4}", color = TextSecondary, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                                            Text(p.username, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Text("★ $elo", color = GoldBright, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                            Text(
+                                                text = if (delta > 0) "↑+$delta" else if (delta < 0) "↓$delta" else "—",
+                                                color = if (delta > 0) SuccessGreen else if (delta < 0) DangerRed else TextMuted,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Pinned current user row
+                        profile?.let { me ->
+                            val myElo = when (rankScope) {
+                                "chess" -> me.eloChess
+                                "shashka" -> me.eloShashka
+                                else -> me.overallElo
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .shadow(14.dp, RoundedCornerShape(20.dp))
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(p.dockBg)
-                                    .border(1.2.dp, p.border, RoundedCornerShape(20.dp))
-                                    .padding(6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(BgElevated)
+                                    .border(1.4.dp, GoldPrimary, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                listOf(
-                                    Triple(AppScreen.HOME, t("tabHome"), Icons.Default.Home),
-                                    Triple(AppScreen.RANKING, t("tabRanking"), Icons.Default.Leaderboard),
-                                    Triple(AppScreen.PROFILE, t("tabProfile"), Icons.Default.Person)
-                                ).forEach { (scr, label, icon) ->
-                                    val selected = activeScreen == scr
+                                Text("${myRank?.let { "#$it" } ?: "—"}  ${me.username}", color = TextPrimary, fontWeight = FontWeight.ExtraBold)
+                                Text("★ $myElo", color = GoldBright, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                }
+
+                BottomTab.FRIENDS -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Friends", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+
+                        OutlinedTextField(
+                            value = friendSearch,
+                            onValueChange = { q ->
+                                friendSearch = q
+                                if (q.trim().length >= 2) {
+                                    scope.launch {
+                                        searchResults = client.searchPlayers(serverUrl, q).filter { it.id != profile?.id }
+                                    }
+                                } else searchResults = emptyList()
+                            },
+                            placeholder = { Text("Search players by username...", color = TextMuted) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = GoldPrimary,
+                                unfocusedBorderColor = BorderMain
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        searchResults.forEach { p ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(BgCard)
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(p.username, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    Text("Chess ${p.eloChess} • Checkers ${p.eloShashka}", color = TextSecondary, fontSize = 11.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        val tok = token ?: return@Button
+                                        scope.launch {
+                                            if (client.sendFriendRequest(serverUrl, tok, p.id)) toast("Request sent!")
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                                ) { Text("Add", color = BgDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                            }
+                        }
+
+                        if (friendRequests.isNotEmpty()) {
+                            Text("Friend Requests", color = GoldBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            friendRequests.forEach { r ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(BgCard)
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(r.username, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                val tok = token ?: return@Button
+                                                scope.launch {
+                                                    client.respondFriend(serverUrl, tok, r.id, true)
+                                                    val (fl, rl) = client.fetchFriends(serverUrl, tok)
+                                                    friends = fl; friendRequests = rl
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                                        ) { Text("Accept", color = BgDeep, fontSize = 11.sp) }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Private Room Invite Card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(BgCard)
+                                .border(1.dp, EmeraldPrimary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Play a Friend via Room Code", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { client.createFriendRoom("chess", setupTimeControl) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Chess Room", color = BgDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                                Button(
+                                    onClick = { client.createFriendRoom("shashka", setupTimeControl) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Checkers Room", color = BgDeep, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = joinCodeInput,
+                                    onValueChange = { joinCodeInput = it.uppercase() },
+                                    placeholder = { Text("Code: A7K9P2", color = TextMuted) },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary,
+                                        focusedBorderColor = GoldPrimary,
+                                        unfocusedBorderColor = BorderMain
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = { if (joinCodeInput.isNotBlank()) client.joinRoom(joinCodeInput) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = BgElevated)
+                                ) { Text("Join", color = GoldBright, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+
+                        Text("Your Friends (${friends.size})", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        if (friends.isEmpty()) {
+                            Text("No friends added yet.", color = TextMuted, fontSize = 12.sp)
+                        } else {
+                            friends.forEach { f ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(BgCard)
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(f.username, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (f.online) "● Online" else "Offline",
+                                            color = if (f.online) SuccessGreen else TextMuted,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Button(
+                                        onClick = { client.createFriendRoom("chess", setupTimeControl) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary)
+                                    ) { Text("Challenge", color = BgDeep, fontWeight = FontWeight.Bold, fontSize = 11.sp) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                BottomTab.PROFILE -> {
+                    val me = profile
+                    val winRate = if (me != null && me.gamesPlayed > 0) (me.wins * 100 / me.gamesPlayed) else 0
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Profile", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            IconButton(onClick = { showAppSettingsDialog = true }) {
+                                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = TextPrimary)
+                            }
+                        }
+
+                        // Profile Hero
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(GoldPrimary, GoldDark)))
+                                    .border(2.5.dp, GoldBright, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text((me?.username ?: "P").take(1).uppercase(), color = BgDeep, fontSize = 28.sp, fontWeight = FontWeight.Black)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${me?.username ?: "Guest"} ♛", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("ID: ${me?.shortId ?: "#10001"}", color = TextMuted, fontSize = 12.sp)
+                                Text(me?.bio ?: "Always improving...", color = TextSecondary, fontSize = 12.sp)
+                                if (me?.isGuest != false) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Button(
+                                        onClick = { showAuthDialog = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    ) { Text("Sign In / Save", color = BgDeep, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp) }
+                                }
+                            }
+                        }
+
+                        // 4 Stat Cards
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatCard(Modifier.weight(1f), "${me?.eloChess ?: 1200}", "Chess")
+                            StatCard(Modifier.weight(1f), "${me?.eloShashka ?: 1200}", "Checkers")
+                            StatCard(Modifier.weight(1f), "${me?.wins ?: 0}", "Wins")
+                            StatCard(Modifier.weight(1f), "$winRate%", "Win Rate")
+                        }
+
+                        // Rating Progress Dual-Line Canvas Chart
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(BgCard)
+                                .border(1.dp, BorderMain, RoundedCornerShape(18.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Rating Progress", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                                Text("● Chess  ● Checkers", color = GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            val pts = me?.ratingHistory?.takeIf { it.isNotEmpty() }
+                                ?: listOf(RatingPoint("Now", me?.eloChess ?: 1200, me?.eloShashka ?: 1200))
+                            val safePts = if (pts.size == 1) listOf(pts[0], pts[0]) else pts
+                            Canvas(modifier = Modifier.fillMaxWidth().height(110.dp)) {
+                                val minV = (safePts.minOf { minOf(it.chess, it.shashka) } - 100).coerceAtLeast(400)
+                                val maxV = (safePts.maxOf { maxOf(it.chess, it.shashka) } + 100).coerceAtLeast(minV + 200)
+                                fun yOf(v: Int) = size.height - ((v - minV).toFloat() / (maxV - minV)) * size.height
+                                fun xOf(i: Int) = (i.toFloat() / (safePts.size - 1)) * size.width
+
+                                val chessPath = Path()
+                                val shashkaPath = Path()
+                                safePts.forEachIndexed { i, p ->
+                                    val x = xOf(i)
+                                    val yc = yOf(p.chess)
+                                    val ys = yOf(p.shashka)
+                                    if (i == 0) {
+                                        chessPath.moveTo(x, yc)
+                                        shashkaPath.moveTo(x, ys)
+                                    } else {
+                                        chessPath.lineTo(x, yc)
+                                        shashkaPath.lineTo(x, ys)
+                                    }
+                                }
+                                drawPath(shashkaPath, EmeraldPrimary, style = Stroke(width = 5f, cap = StrokeCap.Round))
+                                drawPath(chessPath, GoldPrimary, style = Stroke(width = 5f, cap = StrokeCap.Round))
+                            }
+                        }
+
+                        // Achievements Grid
+                        if (!me?.achievements.isNullOrEmpty()) {
+                            Text("Achievements", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                me!!.achievements.take(4).forEach { ach ->
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(if (selected) p.emeraldTop else Color.Transparent)
-                                            .clickable { activeScreen = scr }
-                                            .padding(vertical = 8.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            .background(BgCard)
+                                            .border(
+                                                1.dp,
+                                                if (ach.unlocked) GoldPrimary else BorderMuted,
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                            .padding(8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = label,
-                                            tint = if (selected) Color.White else p.muted,
-                                            modifier = Modifier.size(20.dp)
+                                        Text(
+                                            text = if (ach.unlocked) "🏆" else "🔒",
+                                            fontSize = 20.sp
                                         )
                                         Text(
-                                            text = label,
-                                            color = if (selected) Color.White else p.muted,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1
+                                            text = ach.title,
+                                            color = if (ach.unlocked) TextPrimary else TextMuted,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             }
                         }
+
+                        OutlinedButton(
+                            onClick = { showEditProfileDialog = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp)
+                        ) { Text("Edit Profile", color = GoldBright, fontWeight = FontWeight.Bold) }
                     }
                 }
-            ) { padding ->
-                AnimatedContent(
-                    targetState = activeScreen,
-                    transitionSpec = {
-                        (fadeIn(tween(200)) + slideInVertically(tween(200)) { it / 28 })
-                            .togetherWith(fadeOut(tween(140)))
-                    },
+            }
+
+            if (statusBanner != null) {
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .statusBarsPadding(),
-                    label = "screenTransition"
-                ) { screen ->
-                    when (screen) {
-                        AppScreen.HOME -> HomeScreenV3(
-                            p = p,
-                            t = ::t,
-                            isNight = isNight,
-                            onToggleTheme = {
-                                isNight = !isNight
-                                prefs.edit().putBoolean("is_night", isNight).apply()
-                            },
-                            user = user,
-                            selectedGame = selectedGame,
-                            onSelectGame = { selectedGame = it },
-                            selectedTc = selectedTc,
-                            onSelectTc = { selectedTc = it },
-                            onPlayOnline = {
-                                client.joinQueue(selectedGame, selectedTc, user?.isGuest == false)
-                            },
-                            onCreateFriend = { client.createFriendRoom(selectedGame, selectedTc) },
-                            joinCodeInput = joinCodeInput,
-                            onJoinCodeChange = { joinCodeInput = it.uppercase() },
-                            onJoinCode = { if (joinCodeInput.isNotBlank()) client.joinRoom(joinCodeInput) },
-                            botDifficulty = botDifficulty,
-                            onBotDifficultyChange = { botDifficulty = it },
-                            onStartBot = ::startLocalBotMatch
-                        )
-
-                        AppScreen.MATCHMAKING -> MatchmakingScreenV3(
-                            p = p,
-                            t = ::t,
-                            selectedGame = selectedGame,
-                            user = user,
-                            elapsedSec = searchElapsedSec,
-                            onCancel = {
-                                client.leaveQueue()
-                                searching = false
-                                activeScreen = AppScreen.HOME
-                            }
-                        )
-
-                        AppScreen.ARENA -> ArenaScreenV3(
-                            p = p,
-                            t = ::t,
-                            isNight = isNight,
-                            activeGameType = activeGameType,
-                            playMode = playMode,
-                            onlineRoom = onlineRoom,
-                            botDifficulty = botDifficulty,
-                            user = user,
-                            orientation = orientation,
-                            activeTurn = activeTurn,
-                            myColor = myColor,
-                            canInteract = canInteract,
-                            activeStatus = activeStatus,
-                            botThinking = botThinking,
-                            statusMessage = statusMessage,
-                            nowMs = nowMs,
-                            activeEmote = activeEmote,
-                            formatEmote = ::formatEmoteLabel,
-                            canUndo = playMode == "bot" && !botThinking &&
-                                ((activeGameType == "shashka" && shashkaUndoStack.isNotEmpty()) ||
-                                    (activeGameType == "chess" && chessUndoStack.isNotEmpty())),
-                            currentShashkaBoard = currentShashkaBoard,
-                            currentChessBoard = currentChessBoard,
-                            currentChessInCheck = currentChessInCheck,
-                            effectiveSelected = effectiveSelected,
-                            legalTargets = legalTargets,
-                            mandatorySources = mandatorySources,
-                            onSquareTap = ::onSquareTap,
-                            onOpenMoves = { showMovesDialog = true },
-                            onUndo = ::undoBotMove,
-                            onFlip = { flipped = !flipped },
-                            onOpenChat = { showEmotesDialog = true },
-                            onOfferDraw = { onlineRoom?.let { client.offerDraw(it.roomId) } },
-                            onRespondDraw = { accept -> onlineRoom?.let { client.respondDraw(it.roomId, accept) } },
-                            onRequestResign = { showResignConfirm = true },
-                            onRematch = {
-                                if (playMode == "online" && onlineRoom != null) client.rematch(onlineRoom!!.roomId)
-                                else startLocalBotMatch()
-                            },
-                            onCopyInvite = {
-                                onlineRoom?.let {
-                                    clipboard.setText(AnnotatedString("$serverUrl/play/${it.code}"))
-                                    statusMessage = t("copiedCode")
-                                }
-                            },
-                            onGoHome = { activeScreen = AppScreen.HOME }
-                        )
-
-                        AppScreen.RANKING -> RankingScreenV3(
-                            p = p,
-                            t = ::t,
-                            currentUserId = user?.id,
-                            rankingGame = rankingGame,
-                            onSelectGame = { rankingGame = it },
-                            leaderboard = leaderboard,
-                            loading = loadingLeaderboard,
-                            error = leaderboardError,
-                            onRetry = ::refreshLeaderboard,
-                            onPlayOnline = {
-                                selectedGame = rankingGame
-                                client.joinQueue(rankingGame, selectedTc, user?.isGuest == false)
-                            }
-                        )
-
-                        AppScreen.PROFILE -> ProfileScreenV3(
-                            p = p,
-                            t = ::t,
-                            user = user,
-                            isNight = isNight,
-                            onToggleNight = {
-                                isNight = !isNight
-                                prefs.edit().putBoolean("is_night", isNight).apply()
-                            },
-                            soundEnabled = soundEnabled,
-                            onToggleSound = {
-                                soundEnabled = !soundEnabled
-                                prefs.edit().putBoolean("sound_enabled", soundEnabled).apply()
-                            },
-                            breakReminders = breakReminders,
-                            onToggleBreakReminders = {
-                                breakReminders = !breakReminders
-                                prefs.edit().putBoolean("break_reminders", breakReminders).apply()
-                            },
-                            locale = locale,
-                            onSelectLocale = { loc ->
-                                locale = loc
-                                prefs.edit().putString("locale", loc.code).apply()
-                            },
-                            onOpenAuth = { showAuthDialog = true },
-                            onSignOut = {
-                                scope.launch {
-                                    prefs.edit().remove("token").apply()
-                                    token = null
-                                    val res = client.ensureGuest(serverUrl, null)
-                                    if (res != null) {
-                                        token = res.first
-                                        user = res.second
-                                        prefs.edit().putString("token", res.first).apply()
-                                    }
-                                }
-                            }
-                        )
-                    }
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(BgElevated)
+                        .border(1.dp, GoldPrimary, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(statusBanner!!, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 
-    if (showMovesDialog) {
+    // Online / Checkers Quick Play Dialog
+    if (overlay == OverlayMode.ONLINE_SETUP) {
         AlertDialog(
-            onDismissRequest = { showMovesDialog = false },
-            containerColor = p.surface,
-            title = { Text(t("moves"), color = p.text, fontWeight = FontWeight.ExtraBold) },
-            text = {
-                if (activeMoves.isEmpty()) {
-                    Text(t("noMoves"), color = p.muted, fontSize = 13.sp)
-                } else {
-                    Column(modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                        activeMoves.chunked(2).forEachIndexed { idx, pair ->
-                            Text(
-                                text = "${idx + 1}. ${pair[0]}   ${pair.getOrElse(1) { "" }}",
-                                color = p.text,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
+            onDismissRequest = { overlay = OverlayMode.NONE },
+            containerColor = BgCard,
+            title = {
+                Text(
+                    text = if (setupGame == "chess") "Play Chess" else "Play Checkers",
+                    color = TextPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
             },
-            confirmButton = {
-                TextButton(onClick = { showMovesDialog = false }) {
-                    Text("OK", color = p.emeraldText, fontWeight = FontWeight.Bold)
-                }
-            }
-        )
-    }
-
-    if (showEmotesDialog) {
-        AlertDialog(
-            onDismissRequest = { showEmotesDialog = false },
-            containerColor = p.surface,
-            title = { Text(t("chat"), color = p.text, fontWeight = FontWeight.ExtraBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                        listOf("😎", "👏", "🤝", "😮", "🤔").forEach { emoji ->
-                            Text(
-                                text = emoji,
-                                fontSize = 26.sp,
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("1+0", "3+2", "5+0", "10+0").forEach { tc ->
+                            val active = setupTimeControl == tc
+                            Box(
                                 modifier = Modifier
+                                    .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onlineRoom?.let { client.sendEmote(it.roomId, emoji) }
-                                        activeEmote = EmoteEvent(myColor, emoji)
-                                        showEmotesDialog = false
-                                    }
-                                    .padding(6.dp)
-                            )
-                        }
-                    }
-                    listOf("nice_move", "good_luck", "well_played", "thanks").chunked(2).forEach { row ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { key ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(p.surfaceAlt)
-                                        .border(1.dp, p.border, RoundedCornerShape(10.dp))
-                                        .clickable {
-                                            onlineRoom?.let { client.sendEmote(it.roomId, key) }
-                                            activeEmote = EmoteEvent(myColor, key)
-                                            showEmotesDialog = false
-                                        }
-                                        .padding(vertical = 9.dp, horizontal = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(formatEmoteLabel(key), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
+                                    .background(if (active) GoldPrimary.copy(alpha = 0.2f) else BgNavy)
+                                    .border(1.dp, if (active) GoldPrimary else BorderMain, RoundedCornerShape(10.dp))
+                                    .clickable { setupTimeControl = tc }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(tc, color = if (active) GoldBright else TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(t("muteEmotes"), color = p.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Switch(
-                            checked = emotesMuted,
-                            onCheckedChange = {
-                                emotesMuted = it
-                                prefs.edit().putBoolean("emotes_muted", it).apply()
-                            },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = p.emeraldTop)
-                        )
+                    Button(
+                        onClick = {
+                            client.joinQueue(setupGame, setupTimeControl, profile?.isGuest == false)
+                            searchElapsed = 0
+                            overlay = OverlayMode.MATCHMAKING
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = if (setupGame == "chess") GoldPrimary else EmeraldPrimary),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Find Online Match", color = BgDeep, fontWeight = FontWeight.ExtraBold) }
+                    OutlinedButton(
+                        onClick = {
+                            client.createFriendRoom(setupGame, setupTimeControl)
+                            overlay = OverlayMode.NONE
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Invite a Friend", color = TextPrimary) }
+                    OutlinedButton(
+                        onClick = { overlay = OverlayMode.BOT_SETUP },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Play vs Bot", color = EmeraldBright) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { overlay = OverlayMode.NONE }) { Text("Close", color = TextSecondary) }
+            }
+        )
+    }
+
+    // Daily Challenge Interactive Puzzle Dialog
+    if (showDailyDialog && dailyChallenge != null && dailyState != null) {
+        val dc = dailyChallenge!!
+        val st = dailyState!!
+        val dailyLegals = remember(dailySelected, st) {
+            if (dailySelected == null) emptyMap()
+            else ChessEngine.getLegalMoves(st).filter { it.from == dailySelected }.associate { it.to to it.isCapture }
+        }
+        AlertDialog(
+            onDismissRequest = { showDailyDialog = false },
+            containerColor = BgCard,
+            title = { Text(dc.title, color = GoldBright, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(dc.subtitle, color = TextSecondary, fontSize = 12.sp)
+                    MarbleBoard(
+                        gameType = "chess",
+                        orientation = PlayerColor.W,
+                        turn = PlayerColor.W,
+                        canInteract = true,
+                        shashkaBoard = null,
+                        chessBoard = st.board,
+                        chessInCheck = st.inCheck,
+                        selectedSquare = dailySelected,
+                        legalTargets = dailyLegals,
+                        mandatorySources = emptySet(),
+                        lastMove = null,
+                        hintMove = if (dailyShowHint) dc.solutionFrom to dc.solutionTo else null,
+                        isNight = true,
+                        onSquareTap = { sq ->
+                            if (dailySelected != null && dailyLegals.containsKey(sq)) {
+                                if (dailySelected == dc.solutionFrom && sq == dc.solutionTo) {
+                                    dailyState = ChessEngine.applyMove(st, dailySelected!!, sq, 'q') ?: st
+                                    dailySelected = null
+                                    dailyFeedback = "Checkmate! Daily Challenge Solved!"
+                                    val tok = token
+                                    if (tok != null) {
+                                        scope.launch {
+                                            client.completeDailyChallenge(serverUrl, tok)?.let { profile = it }
+                                            dailyChallenge = dc.copy(completed = true)
+                                        }
+                                    }
+                                } else {
+                                    dailyFeedback = "Try finding the forcing checkmate move!"
+                                    dailySelected = null
+                                }
+                            } else {
+                                dailySelected = if (ChessEngine.getLegalMoves(st).any { it.from == sq }) sq else null
+                            }
+                        }
+                    )
+                    if (dailyFeedback != null) {
+                        Text(dailyFeedback!!, color = GoldBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showEmotesDialog = false }) { Text("OK", color = p.emeraldText, fontWeight = FontWeight.Bold) }
-            }
-        )
-    }
-
-    if (showResignConfirm) {
-        AlertDialog(
-            onDismissRequest = { showResignConfirm = false },
-            containerColor = p.surface,
-            title = { Text(t("resignConfirmTitle"), color = p.text, fontWeight = FontWeight.ExtraBold) },
-            text = { Text(t("resignConfirmBody"), color = p.muted, fontSize = 13.sp) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showResignConfirm = false
-                        if (playMode == "online" && onlineRoom != null) {
-                            client.resign(onlineRoom!!.roomId)
-                        } else {
-                            if (activeGameType == "shashka") localShashka = localShashka.copy(status = "black_wins")
-                            else localChess = localChess.copy(status = "black_wins")
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White)
-                ) { Text(t("yesResign"), fontWeight = FontWeight.ExtraBold) }
+                TextButton(onClick = { dailyShowHint = true }) { Text("Hint", color = GoldBright) }
             },
             dismissButton = {
-                Button(
-                    onClick = { showResignConfirm = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.emeraldTop, contentColor = Color.White)
-                ) { Text(t("keepPlaying"), fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { showDailyDialog = false }) { Text("Close", color = TextSecondary) }
             }
         )
     }
 
-    if (showBreakDialog) {
-        AlertDialog(
-            onDismissRequest = { showBreakDialog = false },
-            containerColor = p.surface,
-            title = { Text(t("breakDialogTitle"), color = p.text, fontWeight = FontWeight.ExtraBold) },
-            text = { Text(t("breakDialogBody"), color = p.muted, fontSize = 13.sp) },
-            confirmButton = {
-                Button(
-                    onClick = { showBreakDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.emeraldTop, contentColor = Color.White)
-                ) { Text("OK", fontWeight = FontWeight.Bold) }
-            }
-        )
-    }
-
+    // Auth Dialog
     if (showAuthDialog) {
         var isRegister by remember { mutableStateOf(true) }
         var username by remember { mutableStateOf("") }
         var email by remember { mutableStateOf("") }
         var password by remember { mutableStateOf("") }
-        var authErr by remember { mutableStateOf<String?>(null) }
+        var error by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { showAuthDialog = false },
-            containerColor = p.surface,
-            title = { Text(if (isRegister) t("register") else t("logIn"), color = p.text, fontWeight = FontWeight.ExtraBold) },
+            containerColor = BgCard,
+            title = { Text(if (isRegister) "Create Account" else "Sign In", color = TextPrimary, fontWeight = FontWeight.ExtraBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.surfaceAlt).padding(4.dp)
-                    ) {
-                        listOf(true to t("register"), false to t("logIn")).forEach { (reg, lbl) ->
-                            val on = isRegister == reg
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (on) p.surface else Color.Transparent)
-                                    .clickable { isRegister = reg }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(lbl, color = if (on) p.emeraldText else p.muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { isRegister = true }) { Text("Register", color = if (isRegister) GoldBright else TextSecondary) }
+                        TextButton(onClick = { isRegister = false }) { Text("Sign In", color = if (!isRegister) GoldBright else TextSecondary) }
                     }
                     if (isRegister) {
-                        OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(t("username")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Username") }, singleLine = true)
                     }
-                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(t("email")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(t("password")) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (authErr != null) Text(authErr!!, color = Color(0xFFEF4444), fontSize = 12.sp)
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(if (isRegister) "Email" else "Email or Username") }, singleLine = true)
+                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true)
+                    if (error != null) Text(error!!, color = DangerRed, fontSize = 12.sp)
                 }
             },
             confirmButton = {
@@ -955,1296 +2193,178 @@ fun MainScreen(initialJoinCode: String? = null) {
                     onClick = {
                         scope.launch {
                             val res = client.auth(serverUrl, isRegister, username, email, password, token)
-                            res.onSuccess { (newTok, newUser) ->
-                                token = newTok
-                                user = newUser
-                                prefs.edit().putString("token", newTok).apply()
+                            res.onSuccess { (tok, user) ->
+                                token = tok; profile = user
+                                prefs.edit().putString("auth_token", tok).apply()
                                 showAuthDialog = false
-                            }.onFailure { authErr = it.message }
+                                toast("Welcome, ${user.username}!")
+                            }.onFailure { error = it.message }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = p.emeraldTop, contentColor = Color.White)
-                ) { Text(if (isRegister) t("register") else t("logIn"), fontWeight = FontWeight.Bold) }
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary)
+                ) { Text("Continue", color = BgDeep, fontWeight = FontWeight.ExtraBold) }
             },
-            dismissButton = {
-                TextButton(onClick = { showAuthDialog = false }) { Text(t("decline"), color = p.muted) }
-            }
+            dismissButton = { TextButton(onClick = { showAuthDialog = false }) { Text("Cancel", color = TextSecondary) } }
         )
     }
-}
 
-@Composable
-private fun ChessCheckersBackdrop(p: ClubPalette, isNight: Boolean) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val cell = size.width / 8f
-        val rows = (size.height / cell).toInt() + 1
-        for (r in 0..rows) {
-            for (c in 0..7) {
-                val isDark = (r + c) % 2 == 1
-                drawRect(
-                    color = if (isDark) p.checkDark else p.checkLight,
-                    topLeft = Offset(c * cell, r * cell),
-                    size = Size(cell, cell)
-                )
-            }
-        }
-        // Subtle radial spotlight & vignette
-        drawRect(
-            brush = Brush.radialGradient(
-                colors = listOf(p.bgGlow, Color.Transparent, if (isNight) Color(0x880B0E0C) else Color(0x33B8A992)),
-                center = Offset(size.width * 0.5f, size.height * 0.22f),
-                radius = size.maxDimension * 0.78f
-            )
+    // Edit Profile Dialog
+    if (showEditProfileDialog) {
+        var newName by remember { mutableStateOf(profile?.username ?: "") }
+        var newBio by remember { mutableStateOf(profile?.bio ?: "Always improving...") }
+        AlertDialog(
+            onDismissRequest = { showEditProfileDialog = false },
+            containerColor = BgCard,
+            title = { Text("Edit Profile", color = TextPrimary, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Username") }, singleLine = true)
+                    OutlinedTextField(value = newBio, onValueChange = { newBio = it }, label = { Text("Bio") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val tok = token ?: return@Button
+                        scope.launch {
+                            client.updateProfile(serverUrl, tok, newName, newBio, profile?.avatarId ?: "crown")?.let {
+                                profile = it
+                                showEditProfileDialog = false
+                                toast("Profile saved!")
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary)
+                ) { Text("Save", color = BgDeep, fontWeight = FontWeight.ExtraBold) }
+            },
+            dismissButton = { TextButton(onClick = { showEditProfileDialog = false }) { Text("Cancel", color = TextSecondary) } }
         )
-        // Faint Chess King watermark (top right)
-        val kx = size.width * 0.76f
-        val ky = size.height * 0.14f
-        drawRect(color = p.watermark, topLeft = Offset(kx + 18f, ky), size = Size(12f, 36f))
-        drawRect(color = p.watermark, topLeft = Offset(kx + 6f, ky + 12f), size = Size(36f, 12f))
-        val kingBody = Path().apply {
-            moveTo(kx - 14f, ky + 48f)
-            cubicTo(kx - 14f, ky + 24f, kx + 10f, ky + 20f, kx + 24f, ky + 34f)
-            cubicTo(kx + 38f, ky + 20f, kx + 62f, ky + 24f, kx + 62f, ky + 48f)
-            lineTo(kx + 54f, ky + 112f)
-            lineTo(kx - 6f, ky + 112f)
-            close()
-        }
-        drawPath(kingBody, color = p.watermark)
-
-        // Faint stacked Checkers discs watermark (bottom left)
-        drawCircle(color = p.watermark, radius = 92f, center = Offset(size.width * 0.14f, size.height * 0.74f))
-        drawCircle(color = p.watermark, radius = 78f, center = Offset(size.width * 0.24f, size.height * 0.68f))
     }
-}
 
-@Composable
-private fun HomeScreenV3(
-    p: ClubPalette,
-    t: (String) -> String,
-    isNight: Boolean,
-    onToggleTheme: () -> Unit,
-    user: UserProfile?,
-    selectedGame: String,
-    onSelectGame: (String) -> Unit,
-    selectedTc: String,
-    onSelectTc: (String) -> Unit,
-    onPlayOnline: () -> Unit,
-    onCreateFriend: () -> Unit,
-    joinCodeInput: String,
-    onJoinCodeChange: (String) -> Unit,
-    onJoinCode: () -> Unit,
-    botDifficulty: BotDifficulty,
-    onBotDifficultyChange: (BotDifficulty) -> Unit,
-    onStartBot: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Top Banner ONLY on Home (No Guest greeting, clean non-wrapping title!)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(p.surface)
-                .border(1.2.dp, p.border, RoundedCornerShape(18.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.verticalGradient(listOf(p.emeraldTop, p.emerald))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("♞", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = t("appName"),
-                        color = p.text,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = t("arenaSubtitle"),
-                        color = p.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(p.amberSoft)
-                        .border(1.dp, p.amber, RoundedCornerShape(11.dp))
-                        .padding(horizontal = 9.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "♛ ${if (selectedGame == "chess") user?.eloChess ?: 1200 else user?.eloShashka ?: 1200}",
-                        color = if (isNight) p.amberTop else p.amber,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(p.surfaceAlt)
-                        .border(1.dp, p.border, RoundedCornerShape(11.dp))
-                        .clickable(onClick = onToggleTheme),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isNight) Icons.Default.DarkMode else Icons.Default.LightMode,
-                        contentDescription = t("appearance"),
-                        tint = p.emeraldTop,
-                        modifier = Modifier.size(17.dp)
-                    )
-                }
-            }
-        }
-
-        // Equal-height Game Switcher Cards with Active Pill & Emerald Border
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            GameHeroCardV3(
-                p = p,
-                title = t("shashka"),
-                subtitle = t("shashkaSub"),
-                badge = "8×8",
-                activeLabel = t("activeBadge"),
-                isShashka = true,
-                selected = selectedGame == "shashka",
-                onClick = { onSelectGame("shashka") },
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            GameHeroCardV3(
-                p = p,
-                title = t("chess"),
-                subtitle = t("chessSub"),
-                badge = "FIDE",
-                activeLabel = t("activeBadge"),
-                isShashka = false,
-                selected = selectedGame == "chess",
-                onClick = { onSelectGame("chess") },
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-        }
-
-        // Primary Emerald Tactile Play Online Card + Optional Time Control
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(p.surface)
-                .border(1.2.dp, p.border, RoundedCornerShape(18.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(6.dp, RoundedCornerShape(15.dp))
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(p.emeraldLip)
-                    .padding(bottom = 4.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(Brush.verticalGradient(listOf(p.emeraldTop, p.emerald)))
-                    .clickable(onClick = onPlayOnline)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(t("playOnline"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Black)
-                        Text(t("livePvpDesc"), color = Color(0xE6FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    // App Settings Dialog
+    if (showAppSettingsDialog) {
+        AlertDialog(
+            onDismissRequest = { showAppSettingsDialog = false },
+            containerColor = BgCard,
+            title = { Text("Settings", color = TextPrimary, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sound & Haptics", color = TextPrimary)
+                        Switch(checked = soundEnabled, onCheckedChange = {
+                            soundEnabled = it
+                            prefs.edit().putBoolean("sound", it).apply()
+                        })
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(Color(0x33FFFFFF)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Break / Prayer Reminder", color = TextPrimary)
+                        Switch(checked = breakReminder, onCheckedChange = {
+                            breakReminder = it
+                            prefs.edit().putBoolean("break_reminder", it).apply()
+                        })
                     }
-                }
-            }
-
-            // Optional compact Time Control chips for online play
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("3+2" to "3+2", "5+0" to "5 min", "10+0" to "10 min").forEach { (tcId, lbl) ->
-                    val on = selectedTc == tcId
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (on) p.emeraldSoft else p.surfaceAlt)
-                            .border(1.dp, if (on) p.emeraldTop else p.border, RoundedCornerShape(10.dp))
-                            .clickable { onSelectTc(tcId) }
-                            .padding(vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = lbl,
-                            color = if (on) p.emeraldText else p.muted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
-        // Play With Friend & Vs Bot AI Side-by-Side
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // With Friend (Indigo Tactile Card)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(p.indigoLip)
-                    .padding(bottom = 4.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.verticalGradient(listOf(p.indigoTop, p.indigo)))
-                    .clickable(onClick = onCreateFriend)
-                    .padding(14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(t("withFriend"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black)
-                    Text(t("withFriendDesc"), color = Color(0xE0FFFFFF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            // Vs Bot AI ("Offline • 3 Levels")
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(p.surface)
-                    .border(1.2.dp, p.border, RoundedCornerShape(16.dp))
-                    .clickable(onClick = onStartBot)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text(t("vsBotAi"), color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Black)
-                    Text(t("offline3Levels"), color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(
-                        BotDifficulty.EASY to t("easy"),
-                        BotDifficulty.MEDIUM to t("medium"),
-                        BotDifficulty.HARD to t("hard")
-                    ).forEach { (diff, lbl) ->
-                        val on = botDifficulty == diff
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (on) p.emeraldSoft else p.surfaceAlt)
-                                .border(1.dp, if (on) p.emeraldTop else p.border, RoundedCornerShape(7.dp))
-                                .clickable { onBotDifficultyChange(diff) }
-                                .padding(vertical = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(lbl, color = if (on) p.emeraldText else p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("Language", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AppLocale.entries.forEach { loc ->
+                            val sel = locale == loc
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) GoldPrimary else BgNavy)
+                                    .clickable {
+                                        locale = loc
+                                        prefs.edit().putString("locale", loc.code).apply()
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(loc.nativeName.take(4), color = if (sel) BgDeep else TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
-            }
-        }
+            },
+            confirmButton = { TextButton(onClick = { showAppSettingsDialog = false }) { Text("Done", color = GoldBright) } }
+        )
+    }
+}
 
-        // Interactive Room Code Input + Amber Join Button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(p.surface)
-                .border(1.2.dp, p.border, RoundedCornerShape(16.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+@Composable
+private fun HomeModeCard(
+    modifier: Modifier,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    topGradient: Color,
+    onClick: () -> Unit,
+    iconContent: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .height(166.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(Brush.verticalGradient(listOf(topGradient, BgCard)))
+            .border(1.2.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            OutlinedTextField(
-                value = joinCodeInput,
-                onValueChange = onJoinCodeChange,
-                placeholder = { Text("${t("enterRoomCode")}: A7K9P2", color = p.muted, fontSize = 12.sp) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(10.dp)
-            )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.verticalGradient(listOf(p.amberTop, p.amber)))
-                    .clickable(onClick = onJoinCode)
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
-            ) {
-                Text(t("join"), color = p.amberText, fontSize = 13.sp, fontWeight = FontWeight.Black)
+            Box(modifier = Modifier.height(62.dp), contentAlignment = Alignment.Center) {
+                iconContent()
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center)
+                Text(subtitle, color = TextSecondary, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 14.sp, maxLines = 2)
             }
         }
     }
 }
 
 @Composable
-private fun MatchmakingScreenV3(
-    p: ClubPalette,
-    t: (String) -> String,
-    selectedGame: String,
-    user: UserProfile?,
-    elapsedSec: Int,
-    onCancel: () -> Unit
-) {
-    val inf = rememberInfiniteTransition(label = "mm")
-    val pulseAlpha by inf.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
-        label = "pulse"
-    )
-    val shimmerAlpha by inf.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "shimmer"
-    )
-
+private fun BottomNavItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.Center,
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(p.emeraldSoft)
-                .border(1.dp, p.emeraldTop, RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-        ) {
-            Text(
-                text = if (selectedGame == "shashka") t("shashka").uppercase() else t("chess").uppercase(),
-                color = p.emeraldText,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(9.dp)
-                    .alpha(pulseAlpha)
-                    .clip(CircleShape)
-                    .background(p.emeraldTop)
-            )
-            Text(
-                text = "${t("matchingOpponent")}  0:%02d".format(elapsedSec),
-                color = p.text,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(p.surface)
-                .border(1.5.dp, p.border, RoundedCornerShape(24.dp))
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Brush.verticalGradient(listOf(p.emeraldTop, p.emerald))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text((user?.username ?: "Y").take(1).uppercase(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                }
-                Text(user?.username ?: "You", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    text = "${if (selectedGame == "chess") user?.eloChess ?: 1200 else user?.eloShashka ?: 1200} ELO",
-                    color = p.emeraldText,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(p.amberSoft)
-                    .border(1.2.dp, p.amber, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("VS", color = p.amberTop, fontSize = 13.sp, fontWeight = FontWeight.Black)
-            }
-
-            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .alpha(shimmerAlpha)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(p.surfaceAlt)
-                        .border(2.dp, p.border, RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("?", color = p.muted, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                }
-                Text(t("searching"), color = p.muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text("~1200", color = p.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
-
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(p.surface)
-                .border(1.2.dp, p.border, RoundedCornerShape(16.dp))
-                .clickable(onClick = onCancel)
-                .padding(horizontal = 28.dp, vertical = 13.dp)
-        ) {
-            Text(t("cancelSearch"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-        }
+        Icon(icon, contentDescription = label, tint = if (active) GoldBright else TextMuted, modifier = Modifier.size(22.dp))
+        Text(label, color = if (active) GoldBright else TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun ArenaScreenV3(
-    p: ClubPalette,
-    t: (String) -> String,
-    isNight: Boolean,
-    activeGameType: String,
-    playMode: String,
-    onlineRoom: OnlineRoomSnapshot?,
-    botDifficulty: BotDifficulty,
-    user: UserProfile?,
-    orientation: PlayerColor,
-    activeTurn: PlayerColor,
-    myColor: PlayerColor,
-    canInteract: Boolean,
-    activeStatus: String,
-    botThinking: Boolean,
-    statusMessage: String?,
-    nowMs: Long,
-    activeEmote: EmoteEvent?,
-    formatEmote: (String) -> String,
-    canUndo: Boolean,
-    currentShashkaBoard: Array<Array<Char?>>?,
-    currentChessBoard: Array<Array<Char?>>,
-    currentChessInCheck: Boolean,
-    effectiveSelected: String?,
-    legalTargets: Map<String, Boolean>,
-    mandatorySources: Set<String>,
-    onSquareTap: (String) -> Unit,
-    onOpenMoves: () -> Unit,
-    onUndo: () -> Unit,
-    onFlip: () -> Unit,
-    onOpenChat: () -> Unit,
-    onOfferDraw: () -> Unit,
-    onRespondDraw: (Boolean) -> Unit,
-    onRequestResign: () -> Unit,
-    onRematch: () -> Unit,
-    onCopyInvite: () -> Unit,
-    onGoHome: () -> Unit
-) {
-    val topSeat = if (orientation == PlayerColor.W) onlineRoom?.black else onlineRoom?.white
-    val bottomSeat = if (orientation == PlayerColor.W) onlineRoom?.white else onlineRoom?.black
-
-    val topName = when {
-        playMode == "online" && onlineRoom != null -> topSeat?.username ?: t("waitingFriend")
-        else -> "${if (activeGameType == "chess") "GrandBot" else "DamkaBot"} (${botDifficulty.name.lowercase()})"
-    }
-    val topRating = when {
-        playMode == "online" && onlineRoom != null -> topSeat?.rating ?: 1200
-        else -> when (botDifficulty) {
-            BotDifficulty.EASY -> 950
-            BotDifficulty.MEDIUM -> 1400
-            BotDifficulty.HARD -> 1850
-        }
-    }
-    val bottomName = user?.username ?: "You"
-    val bottomRating = if (activeGameType == "chess") user?.eloChess ?: 1200 else user?.eloShashka ?: 1200
-
-    val topReconnectSec = topSeat?.reconnectDeadlineAt?.let { ((it - nowMs) / 1000).toInt().coerceAtLeast(0) }
-    val myEloDelta = if (myColor == PlayerColor.W) onlineRoom?.eloDeltaWhite else onlineRoom?.eloDeltaBlack
-
+private fun ArenaActionButton(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Opponent Bar (NO Top App Banner!)
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            PlayerBarV3(
-                p = p,
-                name = topName,
-                subtitle = if (topReconnectSec != null) "${t("reconnecting")} (${topReconnectSec}s)" else "$topRating ELO",
-                clockText = if (playMode == "online" && onlineRoom != null) {
-                    formatClock(if (orientation == PlayerColor.W) onlineRoom.blackTimeMs else onlineRoom.whiteTimeMs)
-                } else "05:00",
-                isActive = activeStatus == "active" && activeTurn != orientation,
-                isWarning = topReconnectSec != null
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val hint = when {
-                    botThinking -> t("botThinking")
-                    activeGameType == "shashka" && mandatorySources.isNotEmpty() -> {
-                        if (playMode == "online" && onlineRoom?.shashkaChain != null) t("multiJump") else t("mustCapture")
-                    }
-                    statusMessage != null -> statusMessage
-                    activeStatus == "active" -> if (activeTurn == myColor) t("yourTurn") else t("oppTurn")
-                    else -> t("matchEnded")
-                }
-                Text(hint, color = p.emeraldText, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-
-                if (activeEmote != null) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(p.surface)
-                            .border(1.dp, p.emeraldTop, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                    ) {
-                        Text(formatEmote(activeEmote.emote), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        // Expanded ~full-width 1:1 Board
-        MarbleBoard(
-            gameType = activeGameType,
-            orientation = orientation,
-            turn = activeTurn,
-            canInteract = canInteract,
-            shashkaBoard = currentShashkaBoard,
-            chessBoard = currentChessBoard,
-            chessInCheck = currentChessInCheck,
-            selectedSquare = effectiveSelected,
-            legalTargets = legalTargets,
-            mandatorySources = mandatorySources,
-            lastMove = null,
-            isNight = isNight,
-            onSquareTap = onSquareTap
-        )
-
-        // Bottom Self Card + Banners + In-Game Dock
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            PlayerBarV3(
-                p = p,
-                name = bottomName,
-                subtitle = "$bottomRating ELO",
-                clockText = if (playMode == "online" && onlineRoom != null) {
-                    formatClock(if (orientation == PlayerColor.W) onlineRoom.whiteTimeMs else onlineRoom.blackTimeMs)
-                } else "05:00",
-                isActive = activeStatus == "active" && activeTurn == orientation,
-                isWarning = false
-            )
-
-            if (playMode == "online" && onlineRoom?.mode == "friend" && onlineRoom.status == "waiting") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(p.emeraldSoft)
-                        .border(1.dp, p.emeraldTop, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("${t("shareCode")}: ${onlineRoom.code}", color = p.emeraldText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                    TextButton(onClick = onCopyInvite) {
-                        Text(t("inviteFriend"), color = p.emeraldText, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                    }
-                }
-            }
-
-            if (playMode == "online" && onlineRoom?.drawOfferBy != null && onlineRoom.drawOfferBy != myColor && activeStatus == "active") {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onRespondDraw(true) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = p.emeraldTop, contentColor = Color.White)
-                    ) { Text(t("accept"), fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-                    OutlinedButton(onClick = { onRespondDraw(false) }, modifier = Modifier.weight(1f)) {
-                        Text(t("decline"), color = p.muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                }
-            }
-
-            if (activeStatus != "active" && activeStatus != "waiting") {
-                val won = (activeStatus == "white_wins" && myColor == PlayerColor.W) ||
-                    (activeStatus == "black_wins" && myColor == PlayerColor.B)
-                val headline = when {
-                    activeStatus == "draw" -> t("draw")
-                    won -> t("victory")
-                    else -> t("matchEnded")
-                }
-                val deltaText = myEloDelta?.let { if (it >= 0) "  +$it ELO" else "  $it ELO" }.orEmpty()
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(p.surface)
-                        .border(1.5.dp, if (won) p.emeraldTop else p.border, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("$headline$deltaText", color = if (won) p.emeraldText else p.text, fontSize = 14.sp, fontWeight = FontWeight.Black)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(
-                            onClick = onRematch,
-                            colors = ButtonDefaults.buttonColors(containerColor = p.emeraldTop, contentColor = Color.White),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) { Text(t("rematch"), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                        OutlinedButton(
-                            onClick = onGoHome,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) { Text(t("home"), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                    }
-                }
-            }
-
-            // Bottom In-Game Dock
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(p.dockBg)
-                    .border(1.2.dp, p.border, RoundedCornerShape(16.dp))
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DockActionChip(p, t("moves"), Icons.AutoMirrored.Filled.List, Modifier.weight(1f), onOpenMoves)
-                if (playMode == "bot") {
-                    DockActionChip(p, t("undo"), Icons.Default.Undo, Modifier.weight(1f), onUndo, enabled = canUndo)
-                } else {
-                    DockActionChip(p, t("flip"), Icons.Default.Sync, Modifier.weight(1f), onFlip)
-                }
-                if (playMode == "online" && onlineRoom != null) {
-                    DockActionChip(p, t("chat"), Icons.Default.ChatBubbleOutline, Modifier.weight(1f), onOpenChat, highlight = true)
-                    if (activeStatus == "active") {
-                        DockActionChip(p, t("offerDraw"), Icons.Default.Handshake, Modifier.weight(1f), onOfferDraw)
-                    }
-                } else {
-                    DockActionChip(p, t("flip"), Icons.Default.Sync, Modifier.weight(1f), onFlip)
-                }
-                if (activeStatus == "active") {
-                    DockActionChip(p, t("resign"), Icons.Default.Flag, Modifier.weight(1f), onRequestResign, danger = true)
-                } else {
-                    DockActionChip(p, t("home"), Icons.Default.Home, Modifier.weight(1f), onGoHome)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DockActionChip(
-    p: ClubPalette,
-    label: String,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-    highlight: Boolean = false,
-    danger: Boolean = false
-) {
-    val bg = when {
-        highlight -> p.emeraldSoft
-        else -> p.surfaceAlt
-    }
-    val fg = when {
-        !enabled -> p.muted.copy(alpha = 0.45f)
-        danger -> Color(0xFFEF4444)
-        highlight -> p.emeraldText
-        else -> p.text
-    }
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(11.dp))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(16.dp))
-        Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
-}
-
-@Composable
-private fun RankingScreenV3(
-    p: ClubPalette,
-    t: (String) -> String,
-    currentUserId: String?,
-    rankingGame: String,
-    onSelectGame: (String) -> Unit,
-    leaderboard: List<UserProfile>,
-    loading: Boolean,
-    error: Boolean,
-    onRetry: () -> Unit,
-    onPlayOnline: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(t("tabRanking"), color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Black)
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(p.surface)
-                    .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                    .clickable(onClick = onRetry)
-                    .padding(10.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = t("retry"), tint = p.emeraldTop, modifier = Modifier.size(18.dp))
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(p.surface)
-                .border(1.2.dp, p.border, RoundedCornerShape(14.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf("shashka" to t("shashka"), "chess" to t("chess")).forEach { (id, lbl) ->
-                val on = rankingGame == id
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (on) p.emeraldTop else Color.Transparent)
-                        .clickable { onSelectGame(id) }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(lbl, color = if (on) Color.White else p.muted, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                }
-            }
-        }
-
-        when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = p.emeraldTop)
-            }
-            error || leaderboard.isEmpty() -> Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(p.surface)
-                    .border(1.2.dp, p.border, RoundedCornerShape(18.dp))
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = p.amberTop, modifier = Modifier.size(38.dp))
-                Text(t("leaderboardEmpty"), color = p.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
-                Button(
-                    onClick = if (error) onRetry else onPlayOnline,
-                    colors = ButtonDefaults.buttonColors(containerColor = p.emeraldTop, contentColor = Color.White)
-                ) { Text(if (error) t("retry") else t("playOnline"), fontWeight = FontWeight.ExtraBold) }
-            }
-            else -> {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(leaderboard) { idx, player ->
-                        val isMe = player.id == currentUserId
-                        val (medalBg, medalFg) = when (idx) {
-                            0 -> Color(0xFFF59E0B) to Color(0xFF2B1702) // Gold
-                            1 -> Color(0xFFCBD5E1) to Color(0xFF0F172A) // Silver
-                            2 -> Color(0xFFB45309) to Color.White       // Bronze
-                            else -> p.surfaceAlt to p.muted
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isMe) p.emeraldSoft else p.surface)
-                                .border(
-                                    width = if (isMe) 1.6.dp else 1.dp,
-                                    color = if (isMe) p.emeraldTop else p.border,
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .padding(horizontal = 12.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (isMe) {
-                                    Box(modifier = Modifier.width(4.dp).height(28.dp).clip(RoundedCornerShape(2.dp)).background(p.emeraldTop))
-                                }
-                                Box(
-                                    modifier = Modifier.size(30.dp).clip(CircleShape).background(medalBg),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("#${idx + 1}", color = medalFg, fontSize = 12.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-                                }
-                                Column {
-                                    Text(player.username, color = p.text, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                                    Text("${t("wins")}: ${player.wins} / ${player.gamesPlayed}", color = p.muted, fontSize = 12.sp)
-                                }
-                            }
-                            Text(
-                                text = "${if (rankingGame == "chess") player.eloChess else player.eloShashka}",
-                                color = p.emeraldText,
-                                fontWeight = FontWeight.Black,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 16.sp
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProfileScreenV3(
-    p: ClubPalette,
-    t: (String) -> String,
-    user: UserProfile?,
-    isNight: Boolean,
-    onToggleNight: () -> Unit,
-    soundEnabled: Boolean,
-    onToggleSound: () -> Unit,
-    breakReminders: Boolean,
-    onToggleBreakReminders: () -> Unit,
-    locale: AppLocale,
-    onSelectLocale: (AppLocale) -> Unit,
-    onOpenAuth: () -> Unit,
-    onSignOut: () -> Unit
-) {
-    val games = user?.gamesPlayed ?: 0
-    val wins = user?.wins ?: 0
-    val winPct = if (games > 0) "${(wins * 100) / games}%" else "0%"
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text(t("tabProfile"), color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Black)
-
-        // Identity Card with non-wrapping "Log in" button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(p.surface)
-                .border(1.2.dp, p.border, RoundedCornerShape(18.dp))
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f).padding(end = 8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Brush.verticalGradient(listOf(p.emeraldTop, p.emerald))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text((user?.username ?: "P").take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                }
-                Column {
-                    Text(user?.username ?: "Player", color = p.text, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(t("arenaSubtitle"), color = p.emeraldText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            }
-
-            if (user?.isGuest != false) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.verticalGradient(listOf(p.indigoTop, p.indigo)))
-                        .clickable(onClick = onOpenAuth)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Text(t("logIn"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
-                }
-            } else {
-                TextButton(onClick = onSignOut) {
-                    Text(t("signOut"), color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, maxLines = 1, softWrap = false)
-                }
-            }
-        }
-
-        // 2x2 Stats Grid (min 12sp captions)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCardV3(p, t("shashka"), "${user?.eloShashka ?: 1200}", "ELO", Modifier.weight(1f))
-                StatCardV3(p, t("chess"), "${user?.eloChess ?: 1200}", "ELO", Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCardV3(p, t("games"), "$games", "${t("wins")}: $wins", Modifier.weight(1f))
-                StatCardV3(p, t("winRate"), winPct, "$wins / $games", Modifier.weight(1f))
-            }
-        }
-
-        // Preferences Card (Theme, Sound, Break/Prayer reminder, Language)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(p.surface)
-                .border(1.2.dp, p.border, RoundedCornerShape(18.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(t("appearance"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(p.surfaceAlt)
-                        .border(1.dp, p.border, RoundedCornerShape(10.dp))
-                        .clickable(onClick = onToggleNight)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isNight) Icons.Default.DarkMode else Icons.Default.LightMode,
-                        contentDescription = null,
-                        tint = p.emeraldTop,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Text(if (isNight) t("nightMode") else t("dayMode"), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            HorizontalDivider(color = p.border)
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(t("soundHaptics"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                Switch(
-                    checked = soundEnabled,
-                    onCheckedChange = { onToggleSound() },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = p.emeraldTop)
-                )
-            }
-
-            HorizontalDivider(color = p.border)
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(t("breakReminder"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(t("breakReminderDesc"), color = p.muted, fontSize = 12.sp)
-                }
-                Switch(
-                    checked = breakReminders,
-                    onCheckedChange = { onToggleBreakReminders() },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = p.emeraldTop)
-                )
-            }
-
-            HorizontalDivider(color = p.border)
-
-            Text(t("language"), color = p.text, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AppLocale.entries.forEach { loc ->
-                    val on = locale == loc
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (on) p.emeraldTop else p.surfaceAlt)
-                            .border(1.5.dp, if (on) p.emeraldTop else p.border, RoundedCornerShape(10.dp))
-                            .clickable { onSelectLocale(loc) }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = loc.nativeName,
-                            color = if (on) Color.White else p.muted,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatCardV3(
-    p: ClubPalette,
-    title: String,
-    value: String,
-    subtitle: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(p.surface)
-            .border(1.2.dp, p.border, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(title, color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Text(value, color = p.emeraldText, fontSize = 19.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-        Text(subtitle, color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun GameHeroCardV3(
-    p: ClubPalette,
-    title: String,
-    subtitle: String,
-    badge: String,
-    activeLabel: String,
-    isShashka: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .shadow(if (selected) 8.dp else 2.dp, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
-            .background(p.surface)
-            .border(
-                width = if (selected) 2.2.dp else 1.2.dp,
-                color = if (selected) p.emeraldTop else p.border,
-                shape = RoundedCornerShape(18.dp)
-            )
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Canvas(modifier = Modifier.size(46.dp)) {
-                val w = size.width
-                val h = size.height
-                if (isShashka) {
-                    // Bottom copper disc
-                    drawCircle(color = Color(0xFF7D3816), radius = w * 0.29f, center = Offset(w * 0.38f, h * 0.62f))
-                    drawCircle(color = Color(0xFFC9642D), radius = w * 0.29f, center = Offset(w * 0.38f, h * 0.56f))
-                    // Top ivory Damka with gold crown
-                    drawCircle(color = Color(0xFFB09873), radius = w * 0.31f, center = Offset(w * 0.64f, h * 0.44f))
-                    drawCircle(color = Color(0xFFFAF0DC), radius = w * 0.31f, center = Offset(w * 0.64f, h * 0.38f))
-                    drawCircle(color = Color(0xFFC5AD86), radius = w * 0.21f, center = Offset(w * 0.64f, h * 0.38f), style = Stroke(width = 2f))
-                    val crown = Path().apply {
-                        val cx = w * 0.64f
-                        val cy = h * 0.38f
-                        moveTo(cx - w * 0.13f, cy + h * 0.08f)
-                        lineTo(cx - w * 0.15f, cy - h * 0.07f)
-                        lineTo(cx - w * 0.05f, cy)
-                        lineTo(cx, cy - h * 0.13f)
-                        lineTo(cx + w * 0.05f, cy)
-                        lineTo(cx + w * 0.15f, cy - h * 0.07f)
-                        lineTo(cx + w * 0.13f, cy + h * 0.08f)
-                        close()
-                    }
-                    drawPath(crown, color = Color(0xFFE5A93B))
-                } else {
-                    // Back ebony King + Front ivory Knight
-                    drawLine(color = Color(0xFFE5A93B), start = Offset(w * 0.36f, h * 0.12f), end = Offset(w * 0.36f, h * 0.25f), strokeWidth = 3f)
-                    drawLine(color = Color(0xFFE5A93B), start = Offset(w * 0.29f, h * 0.18f), end = Offset(w * 0.43f, h * 0.18f), strokeWidth = 3f)
-                    val king = Path().apply {
-                        moveTo(w * 0.22f, h * 0.84f)
-                        lineTo(w * 0.26f, h * 0.42f)
-                        cubicTo(w * 0.26f, h * 0.30f, w * 0.46f, h * 0.30f, w * 0.46f, h * 0.42f)
-                        lineTo(w * 0.50f, h * 0.84f)
-                        close()
-                    }
-                    drawPath(king, color = Color(0xFF2A2019))
-                    val knight = Path().apply {
-                        moveTo(w * 0.42f, h * 0.86f)
-                        cubicTo(w * 0.44f, h * 0.64f, w * 0.56f, h * 0.58f, w * 0.52f, h * 0.46f)
-                        lineTo(w * 0.40f, h * 0.49f)
-                        lineTo(w * 0.38f, h * 0.40f)
-                        lineTo(w * 0.52f, h * 0.28f)
-                        lineTo(w * 0.60f, h * 0.22f)
-                        cubicTo(w * 0.76f, h * 0.26f, w * 0.84f, h * 0.46f, w * 0.78f, h * 0.86f)
-                        close()
-                    }
-                    drawPath(knight, color = Color(0xFFFFF8EC))
-                    drawPath(knight, color = Color(0xFF6E5233), style = Stroke(width = 2.2f))
-                }
-            }
-
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) p.emeraldSoft else p.surfaceAlt)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(badge, color = if (selected) p.emeraldText else p.muted, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                }
-                if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(p.emeraldTop)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) {
-                        Text(activeLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        Column {
-            Text(title, color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Black)
-            Text(subtitle, color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(label, color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun PlayerBarV3(
-    p: ClubPalette,
-    name: String,
-    subtitle: String,
-    clockText: String,
-    isActive: Boolean,
-    isWarning: Boolean
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(if (isActive) 6.dp else 1.dp, RoundedCornerShape(14.dp))
+private fun StatCard(modifier: Modifier, value: String, label: String) {
+    Column(
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(p.surface)
-            .border(
-                width = if (isActive) 2.dp else 1.2.dp,
-                color = when {
-                    isWarning -> p.amberTop
-                    isActive -> p.emeraldTop
-                    else -> p.border
-                },
-                shape = RoundedCornerShape(14.dp)
-            )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .background(BgCard)
+            .border(1.dp, BorderMain, RoundedCornerShape(14.dp))
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (isActive) p.emeraldTop else p.surfaceAlt),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = name.take(1).uppercase(),
-                    color = if (isActive) Color.White else p.text,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 14.sp
-                )
-            }
-            Column {
-                Text(name, color = p.text, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                Text(
-                    text = subtitle,
-                    color = if (isWarning) p.amberTop else p.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (isActive) p.emeraldTop else p.surfaceAlt)
-                .padding(horizontal = 10.dp, vertical = 5.dp)
-        ) {
-            Text(
-                text = clockText,
-                color = if (isActive) Color.White else p.text,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
-                fontFamily = FontFamily.Monospace
-            )
-        }
+        Text(value, color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        Text(label, color = TextSecondary, fontSize = 10.sp)
     }
 }

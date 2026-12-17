@@ -38,6 +38,7 @@ fun MarbleBoard(
     legalTargets: Map<String, Boolean>, // sq -> isCapture
     mandatorySources: Set<String>,
     lastMove: Pair<String, String>?,
+    hintMove: Pair<String, String>? = null,
     isNight: Boolean = false,
     onSquareTap: (String) -> Unit
 ) {
@@ -160,16 +161,32 @@ fun MarbleBoard(
                                 strokeWidth = 1.1f
                             )
 
+                            val accentFill = if (gameType == "chess") Color(0x52FFD34D) else Color(0x5219E68C)
+                            val accentStroke = if (gameType == "chess") Color(0xFFFFD34D) else Color(0xFF19E68C)
+
                             if (lastMove != null && (lastMove.first == sqName || lastMove.second == sqName)) {
-                                drawRect(color = Color(0x40F59E0B), topLeft = topLeft, size = Size(sq, sq))
-                            }
-                            if (selectedSquare == sqName) {
-                                drawRect(color = Color(0x4D22A06B), topLeft = topLeft, size = Size(sq, sq))
                                 drawRect(
-                                    color = Color(0xFF167A50),
+                                    color = if (gameType == "chess") Color(0x45F5B923) else Color(0x4000C878),
+                                    topLeft = topLeft,
+                                    size = Size(sq, sq)
+                                )
+                            }
+                            if (hintMove != null && (hintMove.first == sqName || hintMove.second == sqName)) {
+                                drawRect(color = accentFill, topLeft = topLeft, size = Size(sq, sq))
+                                drawRect(
+                                    color = accentStroke,
                                     topLeft = topLeft,
                                     size = Size(sq, sq),
-                                    style = Stroke(width = 3.2f)
+                                    style = Stroke(width = 3.5f)
+                                )
+                            }
+                            if (selectedSquare == sqName) {
+                                drawRect(color = accentFill, topLeft = topLeft, size = Size(sq, sq))
+                                drawRect(
+                                    color = accentStroke,
+                                    topLeft = topLeft,
+                                    size = Size(sq, sq),
+                                    style = Stroke(width = 3.6f)
                                 )
                             }
                             if (sqName in mandatorySources && selectedSquare != sqName) {
@@ -210,16 +227,17 @@ fun MarbleBoard(
 
                             val capFlag = legalTargets[sqName]
                             if (capFlag != null) {
+                                val dotColor = if (gameType == "chess") Color(0xE6FFD34D) else Color(0xE619E68C)
                                 if (capFlag) {
                                     drawCircle(
-                                        color = Color(0xE622A06B),
+                                        color = dotColor,
                                         radius = sq * 0.43f,
                                         center = center,
                                         style = Stroke(width = sq * 0.085f)
                                     )
                                 } else {
                                     drawCircle(
-                                        color = Color(0xCC167A50),
+                                        color = dotColor,
                                         radius = sq * 0.16f,
                                         center = center
                                     )

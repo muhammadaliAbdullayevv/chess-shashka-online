@@ -1,99 +1,159 @@
 @import "tailwindcss";
 
-:root,
-[data-theme="night"] {
-  --club-bg: #141816;
-  --club-bg-grad: radial-gradient(circle at 50% 15%, rgba(34, 108, 72, 0.28), rgba(20, 24, 22, 0.96) 72%);
-  --club-check-dark: rgba(255, 255, 255, 0.028);
-  --club-check-light: rgba(255, 255, 255, 0.006);
-  --club-surface: rgba(34, 41, 37, 0.94);
-  --club-surface-alt: #2c3530;
-  --club-border: #3c4942;
-  --club-text: #f5f2eb;
-  --club-muted: #b5c4ba;
-  --club-emerald: #22a06b;
-  --club-emerald-dark: #167a50;
-  --club-emerald-lip: #0e5336;
-  --club-emerald-soft: rgba(52, 211, 153, 0.15);
-  --club-emerald-text: #6ee7b7;
-  --club-amber: #e5a93b;
-  --club-amber-soft: rgba(229, 169, 59, 0.15);
-  --club-dock: rgba(28, 34, 31, 0.96);
+:root {
+  --bg-deep: #080F1E;
+  --bg-navy: #0B1426;
+  --bg-secondary: #101C30;
+  --bg-card: #111E32;
+  --bg-elevated: #17243A;
+  --border-main: #263752;
+  --border-muted: #1C2B43;
+
+  --gold: #F5B923;
+  --gold-bright: #FFD34D;
+  --gold-dark: #C58A13;
+  --gold-glow: rgba(255, 193, 48, 0.28);
+
+  --emerald: #00C878;
+  --emerald-bright: #19E68C;
+  --emerald-dark: #006B4B;
+  --emerald-glow: rgba(0, 200, 120, 0.25);
+
+  --text-primary: #F7F9FF;
+  --text-secondary: #A9B6CC;
+  --text-muted: #71819B;
+
+  --success: #20D47A;
+  --danger: #FF5268;
+  --info: #4D9CFF;
 }
 
-[data-theme="day"] {
-  --club-bg: #ece5d8;
-  --club-bg-grad: radial-gradient(circle at 50% 15%, rgba(255, 252, 245, 0.85), rgba(232, 224, 210, 0.96) 76%);
-  --club-check-dark: rgba(110, 72, 42, 0.055);
-  --club-check-light: rgba(255, 255, 255, 0.2);
-  --club-surface: rgba(255, 252, 246, 0.95);
-  --club-surface-alt: #efe6d7;
-  --club-border: #d6c7b2;
-  --club-text: #1f1812;
-  --club-muted: #635345;
-  --club-emerald: #22a06b;
-  --club-emerald-dark: #167a50;
-  --club-emerald-lip: #0e5336;
-  --club-emerald-soft: #e1f2ea;
-  --club-emerald-text: #146643;
-  --club-amber: #c2821b;
-  --club-amber-soft: #f8ecd4;
-  --club-dock: rgba(255, 252, 246, 0.96);
+* {
+  box-sizing: border-box;
 }
 
+html,
 body {
-  background-color: var(--club-bg);
-  background-image:
-    var(--club-bg-grad),
-    linear-gradient(45deg, var(--club-check-dark) 25%, transparent 25%),
-    linear-gradient(-45deg, var(--club-check-dark) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, var(--club-check-dark) 75%),
-    linear-gradient(-45deg, transparent 75%, var(--club-check-dark) 75%);
-  background-size: 100% 100%, 72px 72px, 72px 72px, 72px 72px, 72px 72px;
-  background-position: 0 0, 0 0, 0 36px, 36px -36px, -36px 0;
-  color: var(--club-text);
-  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: radial-gradient(circle at 50% 0%, #10203a 0%, #080F1E 62%);
+  color: var(--text-primary);
+  font-family: var(--font-inter), 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Natural Cream Maple & Rich Walnut Board */
-.wood-light {
-  background-color: #edd9bb;
-  background-image:
-    radial-gradient(ellipse at 25% 20%, rgba(255, 255, 255, 0.42), transparent 60%),
-    linear-gradient(125deg, rgba(160, 120, 75, 0.14) 0%, rgba(255, 255, 255, 0.08) 45%, rgba(145, 105, 65, 0.2) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(90, 62, 35, 0.14);
+h1, h2, h3, .font-display {
+  font-family: var(--font-manrope), 'Manrope', var(--font-inter), sans-serif;
 }
 
-.wood-dark {
-  background-color: #815335;
-  background-image:
-    radial-gradient(ellipse at 70% 30%, rgba(255, 255, 255, 0.07), transparent 55%),
-    linear-gradient(135deg, rgba(45, 22, 10, 0.28) 0%, rgba(155, 105, 65, 0.14) 50%, rgba(36, 18, 8, 0.35) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -1px 2px rgba(0, 0, 0, 0.35);
+.gaming-card {
+  background: linear-gradient(180deg, rgba(23, 36, 58, 0.92) 0%, rgba(17, 30, 50, 0.96) 100%);
+  border: 1px solid var(--border-main);
+  border-radius: 20px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+  transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.board-frame {
-  background: linear-gradient(145deg, #6b472e 0%, #543622 55%, #422919 100%);
-  box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.35),
-    0 0 0 1px rgba(212, 178, 130, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+.gaming-card-interactive:hover {
+  transform: translateY(-2px);
+}
+
+.gaming-card-interactive:active {
+  transform: scale(0.985);
+}
+
+.card-gold-glow {
+  border-color: rgba(245, 185, 35, 0.45);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 24px rgba(245, 185, 35, 0.14);
+}
+
+.card-emerald-glow {
+  border-color: rgba(0, 200, 120, 0.45);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), 0 0 24px rgba(0, 200, 120, 0.14);
+}
+
+.btn-gold {
+  background: linear-gradient(135deg, #FFD34D 0%, #F5B923 50%, #C58A13 100%);
+  color: #0B1426;
+  font-weight: 800;
+  border-radius: 16px;
+  box-shadow: 0 8px 22px rgba(245, 185, 35, 0.32);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.btn-gold:hover {
+  filter: brightness(1.06);
+}
+
+.btn-gold:active {
+  transform: scale(0.97);
 }
 
 .btn-emerald {
-  background: linear-gradient(180deg, #22a06b 0%, #167a50 100%);
-  box-shadow: 0 3px 0 #0e5336, 0 8px 18px rgba(22, 122, 80, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  color: #ffffff;
+  background: linear-gradient(135deg, #19E68C 0%, #00A86B 55%, #006B4B 100%);
+  color: #051610;
+  font-weight: 800;
+  border-radius: 16px;
+  box-shadow: 0 8px 22px rgba(0, 200, 120, 0.28);
+  transition: transform 0.14s ease, filter 0.14s ease;
 }
 
-.btn-indigo {
-  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
-  box-shadow: 0 3px 0 #1e3a8a, 0 8px 18px rgba(29, 78, 216, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  color: #ffffff;
+.btn-emerald:hover {
+  filter: brightness(1.06);
 }
 
-.btn-amber {
-  background: linear-gradient(180deg, #e5a93b 0%, #c2821b 100%);
-  box-shadow: 0 3px 0 #8a580a, 0 6px 14px rgba(194, 130, 27, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-  color: #1f1302;
+.btn-emerald:active {
+  transform: scale(0.97);
+}
+
+.wood-frame-chess {
+  background: linear-gradient(145deg, #633c1e 0%, #3d2310 52%, #29160a 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 211, 77, 0.22),
+    0 24px 60px rgba(0, 0, 0, 0.65),
+    0 0 42px rgba(245, 185, 35, 0.14);
+}
+
+.wood-frame-checkers {
+  background: linear-gradient(145deg, #5e381c 0%, #3a210f 52%, #241409 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(25, 230, 140, 0.18),
+    0 24px 60px rgba(0, 0, 0, 0.65),
+    0 0 42px rgba(0, 200, 120, 0.18);
+}
+
+.wood-sq-light-chess {
+  background: linear-gradient(135deg, #edd099 0%, #dfc084 100%);
+}
+
+.wood-sq-dark-chess {
+  background: linear-gradient(135deg, #8b562b 0%, #74441f 100%);
+}
+
+.wood-sq-light-checkers {
+  background: linear-gradient(135deg, #e7c58f 0%, #d8b276 100%);
+}
+
+.wood-sq-dark-checkers {
+  background: linear-gradient(135deg, #7d4a23 0%, #653918 100%);
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 5.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow,
+  .gaming-card,
+  .btn-gold,
+  .btn-emerald {
+    animation: none !important;
+    transition: none !important;
+  }
 }

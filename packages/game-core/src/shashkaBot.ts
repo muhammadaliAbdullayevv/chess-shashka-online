@@ -2,10 +2,16 @@ import { getLegalShashkaFullTurns, pieceColor } from './shashka.js';
 import { BotDifficulty, PlayerColor, ShashkaState } from './types.js';
 
 const DEPTH_BY_DIFFICULTY: Record<BotDifficulty, number> = {
+  beginner: 1,
   easy: 2,
   medium: 4,
-  hard: 6
+  hard: 6,
+  expert: 7
 };
+
+export function evaluateShashkaPosition(state: ShashkaState): number {
+  return evaluateShashka(state, 'w');
+}
 
 function evaluateShashka(state: ShashkaState, perspective: PlayerColor): number {
   if (state.status === 'white_wins') return perspective === 'w' ? 100_000 : -100_000;
@@ -81,7 +87,12 @@ export function chooseShashkaBotTurn(
   const turns = getLegalShashkaFullTurns(state);
   if (turns.length === 0) return null;
 
-  if (difficulty === 'easy' && Math.random() < 0.35) {
+  if (difficulty === 'beginner' && Math.random() < 0.6) {
+    const pick = turns[Math.floor(Math.random() * turns.length)];
+    return pick.steps;
+  }
+
+  if (difficulty === 'easy' && Math.random() < 0.3) {
     const pick = turns[Math.floor(Math.random() * turns.length)];
     return pick.steps;
   }

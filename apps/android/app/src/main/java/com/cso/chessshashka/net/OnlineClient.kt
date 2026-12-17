@@ -13,14 +13,65 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+data class RatingPoint(
+    val date: String,
+    val chess: Int,
+    val shashka: Int
+)
+
+data class AchievementInfo(
+    val id: String,
+    val title: String,
+    val description: String,
+    val unlocked: Boolean,
+    val progress: Int,
+    val target: Int,
+    val tier: String
+)
+
 data class UserProfile(
     val id: String,
+    val shortId: String = "#10001",
     val username: String,
     val isGuest: Boolean,
     val eloChess: Int,
     val eloShashka: Int,
+    val overallElo: Int = (eloChess + eloShashka) / 2,
     val gamesPlayed: Int = 0,
-    val wins: Int = 0
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val draws: Int = 0,
+    val winStreak: Int = 0,
+    val lastEloDeltaChess: Int = 0,
+    val lastEloDeltaShashka: Int = 0,
+    val bio: String = "Always improving...",
+    val avatarId: String = "crown",
+    val online: Boolean = false,
+    val ratingHistory: List<RatingPoint> = emptyList(),
+    val achievements: List<AchievementInfo> = emptyList()
+)
+
+data class TournamentInfo(
+    val id: String,
+    val title: String,
+    val gameType: String,
+    val timeControlId: String,
+    val minElo: Int,
+    val maxPlayers: Int,
+    val participantCount: Int,
+    val joined: Boolean
+)
+
+data class DailyChallengeInfo(
+    val date: String,
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val fen: String,
+    val solutionFrom: String,
+    val solutionTo: String,
+    val hint: String,
+    val completed: Boolean
 )
 
 data class OnlineSeat(
@@ -129,11 +180,130 @@ class OnlineClient {
         }
     }
 
-    suspend fun fetchLeaderboard(baseUrl: String, gameType: String): List<UserProfile> =
+    suspend fun fetchLeaderboard(baseUrl: String, gameType: String, token: String? = null): Pair<List<UserProfile>, Int?> =
+        withContext(Dispatchers.IO) {
+            val reqBuilder = Request.Builder().url("$baseUrl/api/leaderboard?game=$gameType")
+            if (!token.isNullOrBlank()) reqBuilder.addHeader("Authorization", "Bearer $token")
+            runCatching {
+                http.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext emptyList<UserProfile>() to null
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val arr = root.optJSONArray("players") ?: JSONArray()
+                    val myRankObj = root.optJSONObject("myRank")
+                    val myRank = myRankObj?.optInt("rank")?.takeIf { it > 0 }
+                    List(arr.length()) { i -> parseUser(arr.getJSONObject(i)) } to myRank
+                }
+            }.getOrDefault(emptyList<UserProfile>() to null)
+        }
+
+    suspend fun fetchOnlinePlayers(baseUrl: String): Pair<Int, List<UserProfile>> =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder().url("$baseUrl/api/online-players").build()
+            runCatching {
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext 0 to emptyList()
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val arr = root.optJSONArray("players") ?: JSONArray()
+                    root.optInt("count", 0) to List(arr.length()) { i -> parseUser(arr.getJSONObject(i)) }
+                }
+            }.getOrDefault(0 to emptyList())
+        }
+
+    suspend fun fetchTournaments(baseUrl: String, token: String?): List<TournamentInfo> =
+        withContext(Dispatchers.IO) {
+            val rb = Request.Builder().url("$baseUrl/api/tournaments")
+            if (!token.isNullOrBlank()) rb.addHeader("Authorization", "Bearer $token")
+            runCatching {
+                http.newCall(rb.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext emptyList()
+                    val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("tournaments") ?: JSONArray()
+                    List(arr.length()) { i ->
+                        val o = arr.getJSONObject(i)
+                        TournamentInfo(
+                            id = o.getString("id"),
+                            title = o.getString("title"),
+                            gameType = o.optString("gameType", "chess"),
+                            timeControlId = o.optString("timeControlId", "5+0"),
+                            minElo = o.optInt("minElo", 1000),
+                            maxPlayers = o.optInt("maxPlayers", 64),
+                            participantCount = o.optInt("participantCount", 0),
+                            joined = o.optBoolean("joined", false)
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+    suspend fun joinTournament(baseUrl: String, token: String, id: String): Boolean =
         withContext(Dispatchers.IO) {
             val req = Request.Builder()
-                .url("$baseUrl/api/leaderboard?game=$gameType")
+                .url("$baseUrl/api/tournaments/$id/join")
+                .addHeader("Authorization", "Bearer $token")
+                .post("{}".toRequestBody(jsonType))
                 .build()
+            runCatching { http.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
+        }
+
+    suspend fun fetchDailyChallenge(baseUrl: String, token: String?): DailyChallengeInfo? =
+        withContext(Dispatchers.IO) {
+            val rb = Request.Builder().url("$baseUrl/api/daily-challenge")
+            if (!token.isNullOrBlank()) rb.addHeader("Authorization", "Bearer $token")
+            runCatching {
+                http.newCall(rb.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext null
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val c = root.getJSONObject("challenge")
+                    DailyChallengeInfo(
+                        date = c.optString("date", ""),
+                        id = c.getString("id"),
+                        title = c.getString("title"),
+                        subtitle = c.optString("subtitle", ""),
+                        fen = c.getString("fen"),
+                        solutionFrom = c.getString("solutionFrom"),
+                        solutionTo = c.getString("solutionTo"),
+                        hint = c.optString("hint", ""),
+                        completed = root.optBoolean("completed", false)
+                    )
+                }
+            }.getOrNull()
+        }
+
+    suspend fun completeDailyChallenge(baseUrl: String, token: String): UserProfile? =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("$baseUrl/api/daily-challenge/complete")
+                .addHeader("Authorization", "Bearer $token")
+                .post("{}".toRequestBody(jsonType))
+                .build()
+            runCatching {
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext null
+                    parseUser(JSONObject(resp.body?.string().orEmpty()).getJSONObject("user"))
+                }
+            }.getOrNull()
+        }
+
+    suspend fun fetchFriends(baseUrl: String, token: String): Pair<List<UserProfile>, List<UserProfile>> =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("$baseUrl/api/friends")
+                .addHeader("Authorization", "Bearer $token")
+                .build()
+            runCatching {
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext emptyList<UserProfile>() to emptyList()
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val fArr = root.optJSONArray("friends") ?: JSONArray()
+                    val rArr = root.optJSONArray("requests") ?: JSONArray()
+                    List(fArr.length()) { i -> parseUser(fArr.getJSONObject(i)) } to
+                        List(rArr.length()) { i -> parseUser(rArr.getJSONObject(i)) }
+                }
+            }.getOrDefault(emptyList<UserProfile>() to emptyList())
+        }
+
+    suspend fun searchPlayers(baseUrl: String, query: String): List<UserProfile> =
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder().url("$baseUrl/api/players/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}").build()
             runCatching {
                 http.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext emptyList()
@@ -141,6 +311,47 @@ class OnlineClient {
                     List(arr.length()) { i -> parseUser(arr.getJSONObject(i)) }
                 }
             }.getOrDefault(emptyList())
+        }
+
+    suspend fun sendFriendRequest(baseUrl: String, token: String, targetId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("targetId", targetId)
+            val req = Request.Builder()
+                .url("$baseUrl/api/friends/request")
+                .addHeader("Authorization", "Bearer $token")
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+            runCatching { http.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
+        }
+
+    suspend fun respondFriend(baseUrl: String, token: String, requesterId: String, accept: Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("requesterId", requesterId).put("accept", accept)
+            val req = Request.Builder()
+                .url("$baseUrl/api/friends/respond")
+                .addHeader("Authorization", "Bearer $token")
+                .post(body.toString().toRequestBody(jsonType))
+                .build()
+            runCatching { http.newCall(req).execute().use { it.isSuccessful } }.getOrDefault(false)
+        }
+
+    suspend fun updateProfile(baseUrl: String, token: String, username: String, bio: String, avatarId: String): UserProfile? =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("username", username)
+                .put("bio", bio)
+                .put("avatarId", avatarId)
+            val req = Request.Builder()
+                .url("$baseUrl/api/profile")
+                .addHeader("Authorization", "Bearer $token")
+                .patch(body.toString().toRequestBody(jsonType))
+                .build()
+            runCatching {
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext null
+                    parseUser(JSONObject(resp.body?.string().orEmpty()).getJSONObject("user"))
+                }
+            }.getOrNull()
         }
 
     fun connectSocket(
@@ -243,15 +454,53 @@ class OnlineClient {
         socket = null
     }
 
-    private fun parseUser(obj: JSONObject) = UserProfile(
-        id = obj.getString("id"),
-        username = obj.getString("username"),
-        isGuest = obj.optBoolean("isGuest", true),
-        eloChess = obj.optInt("eloChess", 1200),
-        eloShashka = obj.optInt("eloShashka", 1200),
-        gamesPlayed = obj.optInt("gamesPlayed", 0),
-        wins = obj.optInt("wins", 0)
-    )
+    private fun parseUser(obj: JSONObject): UserProfile {
+        val histArr = obj.optJSONArray("ratingHistory") ?: JSONArray()
+        val hist = List(histArr.length()) { i ->
+            val h = histArr.getJSONObject(i)
+            RatingPoint(
+                date = h.optString("date", ""),
+                chess = h.optInt("chess", 1200),
+                shashka = h.optInt("shashka", 1200)
+            )
+        }
+        val achArr = obj.optJSONArray("achievements") ?: JSONArray()
+        val achs = List(achArr.length()) { i ->
+            val a = achArr.getJSONObject(i)
+            AchievementInfo(
+                id = a.optString("id", ""),
+                title = a.optString("title", ""),
+                description = a.optString("description", ""),
+                unlocked = a.optBoolean("unlocked", false),
+                progress = a.optInt("progress", 0),
+                target = a.optInt("target", 1),
+                tier = a.optString("tier", "gold")
+            )
+        }
+        val eloC = obj.optInt("eloChess", 1200)
+        val eloS = obj.optInt("eloShashka", 1200)
+        return UserProfile(
+            id = obj.getString("id"),
+            shortId = obj.optString("shortId", "#10001"),
+            username = obj.getString("username"),
+            isGuest = obj.optBoolean("isGuest", true),
+            eloChess = eloC,
+            eloShashka = eloS,
+            overallElo = obj.optInt("overallElo", (eloC + eloS) / 2),
+            gamesPlayed = obj.optInt("gamesPlayed", 0),
+            wins = obj.optInt("wins", 0),
+            losses = obj.optInt("losses", 0),
+            draws = obj.optInt("draws", 0),
+            winStreak = obj.optInt("winStreak", 0),
+            lastEloDeltaChess = obj.optInt("lastEloDeltaChess", 0),
+            lastEloDeltaShashka = obj.optInt("lastEloDeltaShashka", 0),
+            bio = obj.optString("bio", "Always improving..."),
+            avatarId = obj.optString("avatarId", "crown"),
+            online = obj.optBoolean("online", false),
+            ratingHistory = hist,
+            achievements = achs
+        )
+    }
 
     private fun parseSeat(obj: JSONObject?): OnlineSeat? {
         if (obj == null) return null

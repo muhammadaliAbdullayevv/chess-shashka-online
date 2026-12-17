@@ -354,14 +354,19 @@ object ChessEngine {
         }
     }
 
+    fun evaluateWhite(state: ChessState): Int = eval(state, PlayerColor.W)
+
     fun chooseBotMove(state: ChessState, difficulty: BotDifficulty): ChessMove? {
         val moves = getLegalMoves(state).sortedByDescending { if (it.isCapture) 1 else 0 }
         if (moves.isEmpty()) return null
-        if (difficulty == BotDifficulty.EASY && Random.nextFloat() < 0.4f) return moves.random()
+        if (difficulty == BotDifficulty.BEGINNER && Random.nextFloat() < 0.65f) return moves.random()
+        if (difficulty == BotDifficulty.EASY && Random.nextFloat() < 0.35f) return moves.random()
         val depth = when (difficulty) {
+            BotDifficulty.BEGINNER -> 1
             BotDifficulty.EASY -> 1
             BotDifficulty.MEDIUM -> 2
             BotDifficulty.HARD -> 3
+            BotDifficulty.EXPERT -> 3
         }
         var bestScore = Int.MIN_VALUE
         val bestMoves = mutableListOf<ChessMove>()

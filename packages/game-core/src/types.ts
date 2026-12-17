@@ -1,7 +1,7 @@
 export type GameType = 'chess' | 'shashka';
 export type ShashkaVariant = 'uzbekistan_ru';
 export type PlayerColor = 'w' | 'b';
-export type BotDifficulty = 'easy' | 'medium' | 'hard';
+export type BotDifficulty = 'beginner' | 'easy' | 'medium' | 'hard' | 'expert';
 
 export interface TimeControl {
   id: string;

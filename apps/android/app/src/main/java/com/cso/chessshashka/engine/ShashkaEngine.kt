@@ -7,7 +7,13 @@ enum class PlayerColor { W, B;
     fun opposite() = if (this == W) B else W
 }
 
-enum class BotDifficulty { EASY, MEDIUM, HARD }
+enum class BotDifficulty(val label: String, val elo: Int, val desc: String, val bars: Int) {
+    BEGINNER("Beginner", 750, "Casual openings & occasional slips", 1),
+    EASY("Easy", 1050, "Friendly club play with basic tactics", 2),
+    MEDIUM("Medium", 1400, "Solid positional & multi-move play", 3),
+    HARD("Hard", 1750, "Deep search & sharp tactics", 4),
+    EXPERT("Expert", 2100, "Maximum engine depth", 5)
+}
 
 data class Coord(val r: Int, val c: Int)
 
@@ -311,16 +317,23 @@ object ShashkaEngine {
         }
     }
 
+    fun evaluateWhite(state: ShashkaState): Int = evaluate(state, PlayerColor.W)
+
     fun chooseBotTurn(state: ShashkaState, difficulty: BotDifficulty): List<Pair<String, String>>? {
         val turns = fullTurns(state)
         if (turns.isEmpty()) return null
-        if (difficulty == BotDifficulty.EASY && Random.nextFloat() < 0.35f) {
+        if (difficulty == BotDifficulty.BEGINNER && Random.nextFloat() < 0.6f) {
+            return turns.random().first
+        }
+        if (difficulty == BotDifficulty.EASY && Random.nextFloat() < 0.3f) {
             return turns.random().first
         }
         val depth = when (difficulty) {
+            BotDifficulty.BEGINNER -> 1
             BotDifficulty.EASY -> 2
             BotDifficulty.MEDIUM -> 3
             BotDifficulty.HARD -> 4
+            BotDifficulty.EXPERT -> 5
         }
         var bestScore = Int.MIN_VALUE
         val bestList = mutableListOf<List<Pair<String, String>>>()

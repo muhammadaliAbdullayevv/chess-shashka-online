@@ -130,7 +130,12 @@ export class RoomManager {
   private roomsById = new Map<string, GameRoom>();
   private roomsByCode = new Map<string, GameRoom>();
   private queue: QueueEntry[] = [];
+  private connectedUsers = new Map<string, number>();
   private timer: NodeJS.Timeout;
+
+  getOnlineUserIds(): string[] {
+    return Array.from(this.connectedUsers.keys());
+  }
 
   constructor(io: Server, store: DataStore) {
     this.io = io;
@@ -284,31 +289,31 @@ export class RoomManager {
 
     if (!room.white || !room.black || room.white.isBot || room.black.isBot) return;
 
-    await this.store.recordMatch({
-      id: room.roomId,
-      gameType: room.gameType,
-      ranked: room.ranked,
-      whiteId: room.white.id,
-      blackId: room.black.id,
-      status: room.status,
-      endReason: room.endReason,
-      createdAt: new Date().toISOString()
-    });
-
     const whiteScore = room.status === 'white_wins' ? 1 : room.status === 'black_wins' ? 0 : 0.5;
     const blackScore = 1 - whiteScore;
 
     const wUser = await this.store.getUserById(room.white.id);
     const bUser = await this.store.getUserById(room.black.id);
 
-    if (wUser) {
-      wUser.gamesPlayed += 1;
-      if (whiteScore === 1) wUser.wins += 1;
-    }
-    if (bUser) {
-      bUser.gamesPlayed += 1;
-      if (blackScore === 1) bUser.wins += 1;
-    }
+    const applyStats = (u: NonNullable<typeof wUser>, score: number) => {
+      u.gamesPlayed += 1;
+      if (room.gameType === 'chess') u.chessGames = (u.chessGames ?? 0) + 1;
+      else u.shashkaGames = (u.shashkaGames ?? 0) + 1;
+      if (score === 1) {
+        u.wins += 1;
+        u.winStreak = (u.winStreak ?? 0) + 1;
+        u.bestStreak = Math.max(u.bestStreak ?? 0, u.winStreak);
+      } else if (score === 0) {
+        u.losses = (u.losses ?? 0) + 1;
+        u.winStreak = 0;
+      } else {
+        u.draws = (u.draws ?? 0) + 1;
+        u.winStreak = 0;
+      }
+    };
+
+    if (wUser) applyStats(wUser, whiteScore);
+    if (bUser) applyStats(bUser, blackScore);
 
     if (room.ranked && wUser && bUser && !wUser.isGuest && !bUser.isGuest) {
       if (room.gameType === 'chess') {
@@ -316,6 +321,8 @@ export class RoomManager {
         const deltaB = computeEloDelta(bUser.eloChess, wUser.eloChess, blackScore);
         wUser.eloChess = Math.max(100, wUser.eloChess + deltaW);
         bUser.eloChess = Math.max(100, bUser.eloChess + deltaB);
+        wUser.lastEloDeltaChess = deltaW;
+        bUser.lastEloDeltaChess = deltaB;
         room.white.rating = wUser.eloChess;
         room.black.rating = bUser.eloChess;
         room.eloDeltaWhite = deltaW;
@@ -325,12 +332,44 @@ export class RoomManager {
         const deltaB = computeEloDelta(bUser.eloShashka, wUser.eloShashka, blackScore);
         wUser.eloShashka = Math.max(100, wUser.eloShashka + deltaW);
         bUser.eloShashka = Math.max(100, bUser.eloShashka + deltaB);
+        wUser.lastEloDeltaShashka = deltaW;
+        bUser.lastEloDeltaShashka = deltaB;
         room.white.rating = wUser.eloShashka;
         room.black.rating = bUser.eloShashka;
         room.eloDeltaWhite = deltaW;
         room.eloDeltaBlack = deltaB;
       }
     }
+
+    const today = new Date().toISOString().slice(0, 10);
+    const pushHistory = (u: NonNullable<typeof wUser>) => {
+      const hist = u.ratingHistory ? [...u.ratingHistory] : [];
+      const last = hist[hist.length - 1];
+      if (last && last.date === today) {
+        last.chess = u.eloChess;
+        last.shashka = u.eloShashka;
+      } else {
+        hist.push({ date: today, chess: u.eloChess, shashka: u.eloShashka });
+      }
+      u.ratingHistory = hist.slice(-90);
+    };
+    if (wUser) pushHistory(wUser);
+    if (bUser) pushHistory(bUser);
+
+    await this.store.recordMatch({
+      id: room.roomId,
+      gameType: room.gameType,
+      ranked: room.ranked,
+      whiteId: room.white.id,
+      blackId: room.black.id,
+      whiteName: room.white.username,
+      blackName: room.black.username,
+      eloDeltaWhite: room.eloDeltaWhite,
+      eloDeltaBlack: room.eloDeltaBlack,
+      status: room.status,
+      endReason: room.endReason,
+      createdAt: new Date().toISOString()
+    });
 
     if (wUser) await this.store.updateUser(wUser);
     if (bUser) await this.store.updateUser(bUser);
@@ -376,6 +415,7 @@ export class RoomManager {
   }
 
   async attachSocketHandlers(socket: Socket, userId: string) {
+    this.connectedUsers.set(userId, (this.connectedUsers.get(userId) ?? 0) + 1);
     // Auto-rejoin any active or waiting room on reconnect
     for (const room of this.roomsById.values()) {
       if (room.status !== 'active' && room.status !== 'waiting') continue;
@@ -534,7 +574,16 @@ export class RoomManager {
         const player = await loadPlayer(gameType);
         if (!player) return;
 
-        const botRating = difficulty === 'easy' ? 950 : difficulty === 'medium' ? 1400 : 1850;
+        const botRating =
+          difficulty === 'beginner'
+            ? 750
+            : difficulty === 'easy'
+              ? 1050
+              : difficulty === 'medium'
+                ? 1400
+                : difficulty === 'hard'
+                  ? 1750
+                  : 2100;
         const botName =
           gameType === 'chess'
             ? `GrandBot (${difficulty})`
@@ -786,6 +835,9 @@ export class RoomManager {
     });
 
     socket.on('disconnect', () => {
+      const remaining = (this.connectedUsers.get(userId) ?? 1) - 1;
+      if (remaining <= 0) this.connectedUsers.delete(userId);
+      else this.connectedUsers.set(userId, remaining);
       this.queue = this.queue.filter((q) => q.socketId !== socket.id);
       const deadline = Date.now() + RECONNECT_GRACE_MS;
       for (const room of this.roomsById.values()) {

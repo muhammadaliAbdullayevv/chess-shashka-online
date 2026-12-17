@@ -53,3 +53,15 @@ export function playBoardSound(kind: 'move' | 'capture' | 'check', enabled: bool
     osc.stop(now + 0.06);
   }
 }
+
+export function playMoveSound() {
+  playBoardSound('move', true);
+}
+
+export function playCaptureSound() {
+  playBoardSound('capture', true);
+}
+
+export function playNotifySound() {
+  playBoardSound('check', true);
+}
