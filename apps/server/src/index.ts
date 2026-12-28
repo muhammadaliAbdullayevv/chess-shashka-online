@@ -177,9 +177,10 @@ async function main() {
       res.status(404).json({ error: 'APK_NOT_AVAILABLE' });
       return;
     }
+    const info = getReleaseInfo();
     const stat = fs.statSync(apkFilePath);
     res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-    res.setHeader('Content-Disposition', 'attachment; filename="chess-shashka-v1.1.0.apk"');
+    res.setHeader('Content-Disposition', `attachment; filename="chess-shashka-v${info.versionName}.apk"`);
     res.setHeader('Content-Length', String(stat.size));
     res.setHeader('Cache-Control', 'no-store');
     fs.createReadStream(apkFilePath).pipe(res);
