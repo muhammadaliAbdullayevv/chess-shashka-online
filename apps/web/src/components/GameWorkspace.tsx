@@ -183,6 +183,14 @@ interface RoomSnapshot {
   eloDeltaBlack?: number;
   drawOfferBy: PlayerColor | null;
   rematchVotes: PlayerColor[];
+  moves?: Array<{
+    ply: number;
+    color: PlayerColor;
+    notation: string;
+    from: string;
+    to: string;
+    captured?: boolean;
+  }>;
   chess?: ChessState;
   shashka?: ShashkaState;
 }
@@ -294,8 +302,25 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
   const [nowTick, setNowTick] = useState(Date.now());
   const [showAppSettings, setShowAppSettings] = useState(false);
   const [showOnlineDrawer, setShowOnlineDrawer] = useState(false);
+  const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string } | null>(null);
+  const [incomingChallenge, setIncomingChallenge] = useState<{
+    roomId: string;
+    code: string;
+    gameType: GameType;
+    timeControlId: string;
+    fromUserId: string;
+    fromUsername: string;
+  } | null>(null);
+  const [showBreakModal, setShowBreakModal] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
+  const localeRef = useRef<Locale>(locale);
+  const emotesMutedRef = useRef(emotesMuted);
+  const screenRef = useRef(screen);
+
+  useEffect(() => { localeRef.current = locale; }, [locale]);
+  useEffect(() => { emotesMutedRef.current = emotesMuted; }, [emotesMuted]);
+  useEffect(() => { screenRef.current = screen; }, [screen]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -475,25 +500,63 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
     });
 
     socket.on('game:emote', (payload: { emote: string }) => {
-      if (!emotesMuted) {
-        setActiveEmoteToast(t(locale, payload.emote as TranslationKey));
+      if (!emotesMutedRef.current) {
+        setActiveEmoteToast(t(localeRef.current, payload.emote as TranslationKey));
         setTimeout(() => setActiveEmoteToast(null), 2600);
       }
     });
 
-    socket.on('room:error', (payload: { error: string }) => {
-      showToast(payload.error);
+    socket.on(
+      'friend:challenged',
+      (payload: {
+        roomId: string;
+        code: string;
+        gameType: GameType;
+        timeControlId: string;
+        fromUserId: string;
+        fromUsername: string;
+      }) => {
+        setIncomingChallenge(payload);
+        if (soundEnabled) playNotifySound();
+      }
+    );
+
+    socket.on('connect_error', (err) => {
+      showToast(`Connection issue: ${err.message}`);
+    });
+
+    socket.on('room:error', (payload: { error?: string; code?: string }) => {
+      showToast(payload.error ?? payload.code ?? 'Room error');
+    });
+
+    socket.on('app:error', (payload: { code?: string }) => {
+      if (screenRef.current === 'matchmaking') setScreen('none');
+      showToast(
+        payload.code === 'ROOM_NOT_FOUND'
+          ? 'Room code not found'
+          : payload.code ?? 'Connection error'
+      );
     });
 
     if (initialRoomCode) {
-      socket.emit('room:join_code', { code: initialRoomCode });
+      socket.emit('room:join', { code: initialRoomCode });
     }
 
     return () => {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [token, initialRoomCode, emotesMuted, locale, refreshProfile, showToast]);
+  }, [token, initialRoomCode, refreshProfile, showToast, soundEnabled]);
+
+  // Break / Prayer 30-min optional reminder timer
+  useEffect(() => {
+    if (!breakReminder) return;
+    const id = setInterval(() => {
+      setShowBreakModal(true);
+      if (soundEnabled) playNotifySound();
+    }, 30 * 60_000);
+    return () => clearInterval(id);
+  }, [breakReminder, soundEnabled]);
 
   // Search elapsed timer
   useEffect(() => {
@@ -502,7 +565,7 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
     return () => clearInterval(id);
   }, [screen]);
 
-  // Local clock tick
+  // Local clock tick (with timeout detection)
   useEffect(() => {
     const id = setInterval(() => {
       setNowTick(Date.now());
@@ -513,9 +576,25 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
         const turn = cur.gameType === 'chess' ? cur.chess?.turn : cur.shashka?.turn;
         if (turn === 'w') {
           const next = Math.max(0, cur.whiteTimeMs - 1000);
+          if (next === 0) {
+            return {
+              ...cur,
+              whiteTimeMs: 0,
+              chess: cur.chess ? { ...cur.chess, status: 'black_wins', endReason: 'timeout' } : undefined,
+              shashka: cur.shashka ? { ...cur.shashka, status: 'black_wins', endReason: 'timeout' } : undefined
+            };
+          }
           return { ...cur, whiteTimeMs: next };
         }
         const next = Math.max(0, cur.blackTimeMs - 1000);
+        if (next === 0) {
+          return {
+            ...cur,
+            blackTimeMs: 0,
+            chess: cur.chess ? { ...cur.chess, status: 'white_wins', endReason: 'timeout' } : undefined,
+            shashka: cur.shashka ? { ...cur.shashka, status: 'white_wins', endReason: 'timeout' } : undefined
+          };
+        }
         return { ...cur, blackTimeMs: next };
       });
     }, 1000);
@@ -571,11 +650,30 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
   // Derived active match state (either online room or local bot match)
   const activeGameType: GameType = localBot?.gameType ?? room?.gameType ?? 'chess';
   const activeChess = localBot?.chess ?? room?.chess;
-  const activeShashka = localBot?.shashka ?? room?.shashka;
+  const activeShashka: ShashkaState | undefined = useMemo(() => {
+    if (localBot?.shashka) return localBot.shashka;
+    if (!room?.shashka) return undefined;
+    return {
+      variant: 'uzbekistan_ru',
+      board: room.shashka.board,
+      turn: room.turn,
+      chainSquare: room.shashka.chainSquare ?? null,
+      pendingCaptures: room.shashka.pendingCaptures ?? [],
+      damkaQuietPlies: 0,
+      historyCounts: {},
+      moves: room.moves ?? [],
+      status: room.status,
+      endReason: room.endReason
+    };
+  }, [localBot, room]);
   const activeStatus: GameStatus =
     (activeGameType === 'chess' ? activeChess?.status : activeShashka?.status) ?? room?.status ?? 'active';
   const activeTurn: PlayerColor =
     (activeGameType === 'chess' ? activeChess?.turn : activeShashka?.turn) ?? room?.turn ?? 'w';
+  const activeMoves = useMemo(
+    () => (activeGameType === 'chess' ? activeChess?.moves : activeShashka?.moves) ?? room?.moves ?? [],
+    [activeGameType, activeChess, activeShashka, room]
+  );
 
   const myColor: PlayerColor = useMemo(() => {
     if (localBot) return localBot.playerColor;
@@ -589,11 +687,10 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
   const isMyTurn = activeStatus === 'active' && activeTurn === myColor;
 
   const lastMove = useMemo(() => {
-    const moves = activeGameType === 'chess' ? activeChess?.moves : activeShashka?.moves;
-    if (!moves || moves.length === 0) return null;
-    const m = moves[moves.length - 1];
+    if (activeMoves.length === 0) return null;
+    const m = activeMoves[activeMoves.length - 1];
     return { from: m.from, to: m.to };
-  }, [activeGameType, activeChess, activeShashka]);
+  }, [activeMoves]);
 
   const legalTargets = useMemo(() => {
     if (!selectedSquare || !isMyTurn) return [];
@@ -643,49 +740,71 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
     setScreen('arena');
   };
 
+  const executeChessMove = (from: string, to: string, promotion?: 'q' | 'r' | 'b' | 'n') => {
+    if (localBot?.gameType === 'chess' && localBot.chess) {
+      const prev = localBot.chess;
+      const res = applyChessMove(prev, from, to, promotion);
+      if (res) {
+        if (soundEnabled) {
+          if (res.captured) playCaptureSound();
+          else playMoveSound();
+        }
+        setLocalBot({
+          ...localBot,
+          chess: res.state,
+          chessHistory: [...localBot.chessHistory, prev]
+        });
+        setSelectedSquare(null);
+      }
+    } else if (room && socketRef.current) {
+      socketRef.current.emit('game:move', {
+        roomId: room.roomId,
+        from,
+        to,
+        promotion: promotion ?? 'q'
+      });
+      if (soundEnabled) playMoveSound();
+      setSelectedSquare(null);
+    }
+  };
+
   const handleSquareClick = (sq: string) => {
     if (!isMyTurn) return;
     setHintMove(null);
 
     if (selectedSquare && legalTargets.includes(sq)) {
-      if (localBot) {
-        if (localBot.gameType === 'chess' && localBot.chess) {
-          const prev = localBot.chess;
-          const res = applyChessMove(prev, selectedSquare, sq, 'q');
-          if (res) {
-            if (soundEnabled) {
-              if (res.captured) playCaptureSound();
-              else playMoveSound();
-            }
-            setLocalBot({
-              ...localBot,
-              chess: res.state,
-              chessHistory: [...localBot.chessHistory, prev]
-            });
-            setSelectedSquare(null);
+      if (activeGameType === 'chess' && activeChess) {
+        const isPromo = getLegalChessMoves(activeChess.fen, selectedSquare).some(
+          (m) => m.to === sq && Boolean(m.promotion)
+        );
+        if (isPromo) {
+          setPendingPromotion({ from: selectedSquare, to: sq });
+          return;
+        }
+        executeChessMove(selectedSquare, sq);
+        return;
+      }
+
+      if (localBot?.gameType === 'shashka' && localBot.shashka) {
+        const prev = localBot.shashka;
+        const res = applyShashkaStep(prev, selectedSquare, sq);
+        if (res) {
+          if (soundEnabled) {
+            if (res.captured) playCaptureSound();
+            else playMoveSound();
           }
-        } else if (localBot.gameType === 'shashka' && localBot.shashka) {
-          const prev = localBot.shashka;
-          const res = applyShashkaStep(prev, selectedSquare, sq);
-          if (res) {
-            if (soundEnabled) {
-              if (res.captured) playCaptureSound();
-              else playMoveSound();
-            }
-            setLocalBot({
-              ...localBot,
-              shashka: res.state,
-              shashkaHistory: [...localBot.shashkaHistory, prev]
-            });
-            setSelectedSquare(res.state.chainSquare ? sq : null);
-          }
+          setLocalBot({
+            ...localBot,
+            shashka: res.state,
+            shashkaHistory: [...localBot.shashkaHistory, prev]
+          });
+          setSelectedSquare(res.state.chainSquare ? sq : null);
         }
       } else if (room && socketRef.current) {
         socketRef.current.emit('game:move', {
           roomId: room.roomId,
           from: selectedSquare,
-          to: sq,
-          promotion: 'q'
+          to: sq
         });
         if (soundEnabled) playMoveSound();
         setSelectedSquare(null);
@@ -774,13 +893,14 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
   };
 
   const handleDailySquareClick = async (sq: string) => {
-    if (!dailyChallenge || !dailyFen) return;
+    if (!dailyChallenge || !dailyFen || dailyCompleted) return;
     if (dailySelected) {
       const moves = getLegalChessMoves(dailyFen, dailySelected);
       if (moves.some((m) => m.to === sq)) {
         if (dailySelected === dailyChallenge.solutionFrom && sq === dailyChallenge.solutionTo) {
+          const fromSol = dailySelected;
           const chess = new Chess(dailyFen);
-          chess.move({ from: dailySelected, to: sq, promotion: 'q' });
+          chess.move({ from: fromSol, to: sq, promotion: 'q' });
           setDailyFen(chess.fen());
           setDailySelected(null);
           setDailyFeedback('Brilliant! Checkmate — Daily Challenge solved!');
@@ -789,7 +909,11 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
             try {
               const res = await fetch(`${API_URL}/api/daily-challenge/complete`, {
                 method: 'POST',
-                headers: { Authorization: `Bearer ${token}` }
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`
+                },
+                body: JSON.stringify({ from: fromSol, to: sq })
               });
               if (res.ok) {
                 setDailyCompleted(true);
@@ -972,7 +1096,7 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
   const joinFriendByCode = () => {
     const clean = joinCodeInput.trim().toUpperCase();
     if (!clean || !socketRef.current) return;
-    socketRef.current.emit('room:join_code', { code: clean });
+    socketRef.current.emit('room:join', { code: clean });
   };
 
   const winRate =
@@ -1222,14 +1346,14 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold uppercase tracking-wider text-[#A9B6CC]">Move History</span>
               <span className="text-xs font-semibold text-[#71819B]">
-                {(isChess ? activeChess?.moves.length : activeShashka?.moves.length) ?? 0} moves
+                {activeMoves.length} moves
               </span>
             </div>
             <div className="flex-1 overflow-y-auto space-y-1 pr-1 text-xs">
-              {((isChess ? activeChess?.moves : activeShashka?.moves) ?? []).length === 0 ? (
+              {activeMoves.length === 0 ? (
                 <p className="text-[#71819B] text-center py-8">Make the opening move</p>
               ) : (
-                ((isChess ? activeChess?.moves : activeShashka?.moves) ?? []).map((m, idx) => (
+                activeMoves.map((m, idx) => (
                   <div
                     key={idx}
                     className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#0B1426]/70"
@@ -1383,7 +1507,7 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
                   <button
                     type="button"
                     onClick={() => {
-                      socketRef.current?.emit('game:offer_draw', { roomId: room.roomId });
+                      socketRef.current?.emit('game:draw_offer', { roomId: room.roomId });
                       setShowGameSettings(false);
                       showToast('Draw offer sent');
                     }}
@@ -1472,6 +1596,65 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
                   Yes, Resign
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Incoming Draw Offer Dialog */}
+        {room?.drawOfferBy && room.drawOfferBy !== myColor && activeStatus === 'active' && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="gaming-card card-gold-glow w-full max-w-xs p-5 space-y-4 text-center">
+              <h3 className="text-base font-extrabold text-[#FFD34D]">Draw Offer</h3>
+              <p className="text-xs text-[#A9B6CC]">{oppName} offered a draw. Do you accept?</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => socketRef.current?.emit('game:draw_respond', { roomId: room.roomId, accept: false })}
+                  className="py-2.5 rounded-xl bg-[#17243A] border border-[#263752] text-xs font-bold text-[#FF5268]"
+                >
+                  Decline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => socketRef.current?.emit('game:draw_respond', { roomId: room.roomId, accept: true })}
+                  className="btn-emerald py-2.5 text-xs"
+                >
+                  Accept Draw
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Chess Pawn Promotion Picker */}
+        {pendingPromotion && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="gaming-card card-gold-glow w-full max-w-xs p-5 space-y-3 text-center">
+              <h3 className="text-base font-extrabold text-[#FFD34D]">Promote Pawn</h3>
+              <div className="grid grid-cols-4 gap-2">
+                {(['q', 'r', 'b', 'n'] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-label={`Promote to ${p}`}
+                    onClick={() => {
+                      const target = pendingPromotion;
+                      setPendingPromotion(null);
+                      if (target) executeChessMove(target.from, target.to, p);
+                    }}
+                    className="py-3 rounded-xl bg-[#17243A] border border-[#F5B923]/60 text-2xl hover:bg-[#F5B923]/20"
+                  >
+                    {p === 'q' ? '♕' : p === 'r' ? '♖' : p === 'b' ? '♗' : '♘'}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingPromotion(null)}
+                className="text-xs text-[#A9B6CC] hover:text-white"
+              >
+                Cancel
+              </button>
             </div>
           </div>
         )}
@@ -1850,10 +2033,10 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
           </div>
           <nav className="flex items-center gap-1.5">
             {([
-              { id: 'home', label: 'Home', icon: Home },
-              { id: 'rankings', label: 'Rankings', icon: Trophy },
-              { id: 'friends', label: 'Friends', icon: Users },
-              { id: 'profile', label: 'Profile', icon: User }
+              { id: 'home', label: t(locale, 'navHome'), icon: Home },
+              { id: 'rankings', label: t(locale, 'navRanking'), icon: Trophy },
+              { id: 'friends', label: t(locale, 'navFriends'), icon: Users },
+              { id: 'profile', label: t(locale, 'navProfile'), icon: User }
             ] as const).map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -1928,11 +2111,11 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
               <div className="absolute inset-0 bg-gradient-to-t from-[#080F1E] via-[#080F1E]/35 to-transparent" />
               <div className="absolute bottom-0 inset-x-0 p-5 text-center">
                 <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  <span className="text-[#F7F9FF]">Think. Play. </span>
-                  <span className="text-[#FFD34D]">Win.</span>
+                  <span className="text-[#F7F9FF]">{t(locale, 'heroTitlePrefix')}</span>
+                  <span className="text-[#FFD34D]">{t(locale, 'heroTitleAccent')}</span>
                 </h1>
                 <p className="text-xs sm:text-sm text-[#A9B6CC] mt-1">
-                  Two classic games. One amazing experience.
+                  {t(locale, 'heroSubtitle')}
                 </p>
               </div>
             </section>
@@ -2452,13 +2635,34 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => createFriendRoom('chess')}
-                      className="btn-gold px-3 py-1.5 text-xs inline-flex items-center gap-1"
-                    >
-                      <Swords className="w-3.5 h-3.5" /> Challenge
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          socketRef.current?.emit('friend:challenge', {
+                            targetUserId: f.id,
+                            gameType: 'chess',
+                            timeControlId: setupTimeControl
+                          });
+                        }}
+                        className="btn-gold px-2.5 py-1.5 text-xs inline-flex items-center gap-1"
+                      >
+                        <Swords className="w-3.5 h-3.5" /> Chess
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          socketRef.current?.emit('friend:challenge', {
+                            targetUserId: f.id,
+                            gameType: 'shashka',
+                            timeControlId: setupTimeControl
+                          });
+                        }}
+                        className="btn-emerald px-2.5 py-1.5 text-xs inline-flex items-center gap-1"
+                      >
+                        Checkers
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -2680,10 +2884,10 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0B1426]/95 backdrop-blur-lg border-t border-[#1C2B43] px-3 py-2">
         <div className="max-w-md mx-auto grid grid-cols-4 gap-1">
           {([
-            { id: 'home', label: 'Home', icon: Home },
-            { id: 'rankings', label: 'Rankings', icon: Trophy },
-            { id: 'friends', label: 'Friends', icon: Users },
-            { id: 'profile', label: 'Profile', icon: User }
+            { id: 'home', label: t(locale, 'navHome'), icon: Home },
+            { id: 'rankings', label: t(locale, 'navRanking'), icon: Trophy },
+            { id: 'friends', label: t(locale, 'navFriends'), icon: Users },
+            { id: 'profile', label: t(locale, 'navProfile'), icon: User }
           ] as const).map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -2989,8 +3193,8 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="gaming-card w-full max-w-sm p-5 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-extrabold text-[#F7F9FF]">Settings</h3>
-              <button type="button" onClick={() => setShowAppSettings(false)} className="text-[#71819B]">
+              <h3 className="text-base font-extrabold text-[#F7F9FF]">{t(locale, 'btnSettings')}</h3>
+              <button type="button" aria-label="Close settings" onClick={() => setShowAppSettings(false)} className="text-[#71819B] hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -3055,6 +3259,57 @@ export function GameWorkspace({ initialRoomCode }: { initialRoomCode?: string })
                 ))}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+      {/* ======================== INCOMING FRIEND CHALLENGE MODAL ======================== */}
+      {incomingChallenge && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="gaming-card card-gold-glow w-full max-w-xs p-5 space-y-4 text-center">
+            <h3 className="text-base font-extrabold text-[#FFD34D]">
+              {incomingChallenge.fromUsername} challenges you!
+            </h3>
+            <p className="text-xs text-[#A9B6CC]">
+              {incomingChallenge.gameType === 'chess' ? 'Chess' : 'Checkers'} • {incomingChallenge.timeControlId} • Room {incomingChallenge.code}
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setIncomingChallenge(null)}
+                className="py-2.5 rounded-xl bg-[#17243A] border border-[#263752] text-xs font-bold text-[#A9B6CC]"
+              >
+                Decline
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  socketRef.current?.emit('room:join', { code: incomingChallenge.code });
+                  setIncomingChallenge(null);
+                }}
+                className={incomingChallenge.gameType === 'chess' ? 'btn-gold py-2.5 text-xs' : 'btn-emerald py-2.5 text-xs'}
+              >
+                Accept &amp; Play
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================== BREAK / PRAYER REMINDER MODAL ======================== */}
+      {showBreakModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="gaming-card card-emerald-glow w-full max-w-xs p-5 space-y-3 text-center">
+            <h3 className="text-base font-extrabold text-[#19E68C]">
+              {t(locale, 'breakDialogTitle')}
+            </h3>
+            <p className="text-xs text-[#A9B6CC]">{t(locale, 'breakDialogBody')}</p>
+            <button
+              type="button"
+              onClick={() => setShowBreakModal(false)}
+              className="btn-emerald w-full py-2.5 text-xs"
+            >
+              OK
+            </button>
           </div>
         </div>
       )}

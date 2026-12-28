@@ -131,7 +131,12 @@ export class RoomManager {
   private roomsByCode = new Map<string, GameRoom>();
   private queue: QueueEntry[] = [];
   private connectedUsers = new Map<string, number>();
+  private finishedAt = new Map<string, number>();
   private timer: NodeJS.Timeout;
+
+  private isUserOnline(userId: string): boolean {
+    return (this.connectedUsers.get(userId) ?? 0) > 0;
+  }
 
   getOnlineUserIds(): string[] {
     return Array.from(this.connectedUsers.keys());
@@ -238,6 +243,17 @@ export class RoomManager {
 
   private async tickClocks() {
     const now = Date.now();
+    // Evict finished rooms after 20 minutes to prevent unbounded memory growth
+    for (const [rid, endedAt] of this.finishedAt) {
+      if (now - endedAt > 20 * 60_000) {
+        const old = this.roomsById.get(rid);
+        if (old) {
+          this.roomsById.delete(rid);
+          this.roomsByCode.delete(old.code);
+        }
+        this.finishedAt.delete(rid);
+      }
+    }
     for (const room of this.roomsById.values()) {
       if (room.status !== 'active' || room.mode === 'bot') continue;
 
@@ -286,6 +302,7 @@ export class RoomManager {
   private async finalizeGame(room: GameRoom) {
     if (room.finalized || room.status === 'active' || room.status === 'waiting') return;
     room.finalized = true;
+    this.finishedAt.set(room.roomId, Date.now());
 
     if (!room.white || !room.black || room.white.isBot || room.black.isBot) return;
 
@@ -416,6 +433,7 @@ export class RoomManager {
 
   async attachSocketHandlers(socket: Socket, userId: string) {
     this.connectedUsers.set(userId, (this.connectedUsers.get(userId) ?? 0) + 1);
+    await socket.join(`user:${userId}`);
     // Auto-rejoin any active or waiting room on reconnect
     for (const room of this.roomsById.values()) {
       if (room.status !== 'active' && room.status !== 'waiting') continue;
@@ -454,14 +472,9 @@ export class RoomManager {
       async (payload: { gameType: GameType; timeControlId?: string; ranked?: boolean }) => {
         const gameType: GameType = payload.gameType === 'shashka' ? 'shashka' : 'chess';
         const tc = getTimeControl(payload.timeControlId);
-        const ranked = Boolean(payload.ranked);
         const player = await loadPlayer(gameType);
         if (!player) return;
-
-        if (ranked && player.isGuest) {
-          socket.emit('app:error', { code: 'RANKED_REQUIRES_LOGIN' });
-          return;
-        }
+        const ranked = player.isGuest ? false : Boolean(payload.ranked);
 
         // Remove any prior queue entry from this user/socket
         this.queue = this.queue.filter((q) => q.userId !== userId && q.socketId !== socket.id);
@@ -619,8 +632,42 @@ export class RoomManager {
       }
     );
 
-    socket.on('room:join', async (payload: { code: string }) => {
-      const code = (payload.code ?? '').trim().toUpperCase();
+    socket.on(
+      'friend:challenge',
+      async (payload: { targetUserId: string; gameType: GameType; timeControlId?: string }) => {
+        const gameType: GameType = payload.gameType === 'shashka' ? 'shashka' : 'chess';
+        const tc = getTimeControl(payload.timeControlId);
+        const player = await loadPlayer(gameType);
+        if (!player) return;
+
+        const room = this.createRoomEntity({
+          gameType,
+          mode: 'friend',
+          ranked: false,
+          timeControl: tc,
+          white: player,
+          black: null,
+          status: 'waiting'
+        });
+
+        await socket.join(room.roomId);
+        this.broadcast(room);
+
+        if (payload.targetUserId && payload.targetUserId !== userId) {
+          this.io.to(`user:${payload.targetUserId}`).emit('friend:challenged', {
+            roomId: room.roomId,
+            code: room.code,
+            gameType: room.gameType,
+            timeControlId: tc.id,
+            fromUserId: player.id,
+            fromUsername: player.username
+          });
+        }
+      }
+    );
+
+    const handleJoinByCode = async (rawCode: string) => {
+      const code = (rawCode ?? '').trim().toUpperCase();
       const room = this.roomsByCode.get(code);
       if (!room) {
         socket.emit('app:error', { code: 'ROOM_NOT_FOUND' });
@@ -659,16 +706,32 @@ export class RoomManager {
       // Otherwise join as spectator
       await socket.join(room.roomId);
       socket.emit('room:state', this.toSnapshot(room));
+    };
+
+    socket.on('room:join', async (payload: { code: string }) => {
+      await handleJoinByCode(payload?.code);
+    });
+
+    socket.on('room:join_code', async (payload: { code: string }) => {
+      await handleJoinByCode(payload?.code);
     });
 
     socket.on(
       'game:move',
       async (payload: {
-        roomId: string;
-        from: string;
-        to: string;
+        roomId?: string;
+        from?: string;
+        to?: string;
         promotion?: 'q' | 'r' | 'b' | 'n';
       }) => {
+        if (
+          !payload ||
+          typeof payload.roomId !== 'string' ||
+          typeof payload.from !== 'string' ||
+          typeof payload.to !== 'string'
+        ) {
+          return;
+        }
         const room = this.roomsById.get(payload.roomId);
         if (!room || room.status !== 'active') return;
 
@@ -738,7 +801,8 @@ export class RoomManager {
       }
     );
 
-    socket.on('game:resign', async (payload: { roomId: string }) => {
+    socket.on('game:resign', async (payload: { roomId?: string }) => {
+      if (!payload || typeof payload.roomId !== 'string') return;
       const room = this.roomsById.get(payload.roomId);
       if (!room || room.status !== 'active') return;
       const isWhite = room.white?.id === userId;
@@ -752,17 +816,28 @@ export class RoomManager {
       this.broadcast(room);
     });
 
-    socket.on('game:draw_offer', (payload: { roomId: string }) => {
+    socket.on('game:draw_offer', async (payload: { roomId?: string }) => {
+      if (!payload || typeof payload.roomId !== 'string') return;
       const room = this.roomsById.get(payload.roomId);
       if (!room || room.status !== 'active' || room.mode === 'bot') return;
       const color: PlayerColor | null =
         room.white?.id === userId ? 'w' : room.black?.id === userId ? 'b' : null;
       if (!color) return;
-      room.drawOfferBy = color;
+      // Mutual agreement if opponent already offered a draw
+      if (room.drawOfferBy && room.drawOfferBy !== color) {
+        room.status = 'draw';
+        room.endReason = 'agreement';
+        room.lastTickAt = null;
+        room.drawOfferBy = null;
+        await this.finalizeGame(room);
+      } else {
+        room.drawOfferBy = color;
+      }
       this.broadcast(room);
     });
 
-    socket.on('game:draw_respond', async (payload: { roomId: string; accept: boolean }) => {
+    socket.on('game:draw_respond', async (payload: { roomId?: string; accept?: boolean }) => {
+      if (!payload || typeof payload.roomId !== 'string') return;
       const room = this.roomsById.get(payload.roomId);
       if (!room || room.status !== 'active' || !room.drawOfferBy) return;
       const color: PlayerColor | null =
@@ -781,7 +856,8 @@ export class RoomManager {
       this.broadcast(room);
     });
 
-    socket.on('game:emote', (payload: { roomId: string; emote: string }) => {
+    socket.on('game:emote', (payload: { roomId?: string; emote?: string }) => {
+      if (!payload || typeof payload.roomId !== 'string' || typeof payload.emote !== 'string') return;
       const room = this.roomsById.get(payload.roomId);
       if (!room || !ALLOWED_EMOTES.has(payload.emote)) return;
       const fromColor: PlayerColor | null =
@@ -795,7 +871,8 @@ export class RoomManager {
       });
     });
 
-    socket.on('game:rematch', async (payload: { roomId: string }) => {
+    socket.on('game:rematch', async (payload: { roomId?: string }) => {
+      if (!payload || typeof payload.roomId !== 'string') return;
       const room = this.roomsById.get(payload.roomId);
       if (!room || room.status === 'active' || room.status === 'waiting') return;
       const color: PlayerColor | null =
@@ -808,13 +885,14 @@ export class RoomManager {
 
       const botAutoAccept = room.mode === 'bot';
       if (botAutoAccept || room.rematchVotes.length >= 2) {
+        this.finishedAt.delete(room.roomId);
         const oldWhite = room.white;
         const oldBlack = room.black;
         room.white = oldBlack;
         room.black = oldWhite;
         room.whiteTimeMs = room.timeControl.initialMs;
         room.blackTimeMs = room.timeControl.initialMs;
-        room.lastTickAt = Date.now();
+        room.lastTickAt = room.mode === 'bot' ? null : Date.now();
         room.status = 'active';
         room.endReason = undefined;
         room.eloDeltaWhite = undefined;
@@ -824,6 +902,12 @@ export class RoomManager {
         room.finalized = false;
         room.chess = room.gameType === 'chess' ? createChessState() : undefined;
         room.shashka = room.gameType === 'shashka' ? createShashkaState('uzbekistan_ru') : undefined;
+        if (room.white && !room.white.isBot && room.white.socketId === null) {
+          room.white.reconnectDeadlineAt = Date.now() + RECONNECT_GRACE_MS;
+        }
+        if (room.black && !room.black.isBot && room.black.socketId === null) {
+          room.black.reconnectDeadlineAt = Date.now() + RECONNECT_GRACE_MS;
+        }
         this.broadcast(room);
         if (room.white?.isBot) {
           this.scheduleBotTurn(room);
@@ -843,16 +927,24 @@ export class RoomManager {
       for (const room of this.roomsById.values()) {
         let changed = false;
         if (room.white?.socketId === socket.id) {
-          room.white.socketId = null;
-          if (room.status === 'active' && room.mode !== 'bot') {
-            room.white.reconnectDeadlineAt = deadline;
+          if (this.isUserOnline(room.white.id)) {
+            room.white.socketId = 'multi-tab';
+          } else {
+            room.white.socketId = null;
+            if (room.status === 'active' && room.mode !== 'bot') {
+              room.white.reconnectDeadlineAt = deadline;
+            }
           }
           changed = true;
         }
         if (room.black?.socketId === socket.id) {
-          room.black.socketId = null;
-          if (room.status === 'active' && room.mode !== 'bot') {
-            room.black.reconnectDeadlineAt = deadline;
+          if (this.isUserOnline(room.black.id)) {
+            room.black.socketId = 'multi-tab';
+          } else {
+            room.black.socketId = null;
+            if (room.status === 'active' && room.mode !== 'bot') {
+              room.black.reconnectDeadlineAt = deadline;
+            }
           }
           changed = true;
         }
@@ -883,6 +975,7 @@ export class RoomManager {
       room.chess = res.state;
       room.status = res.state.status;
       room.endReason = res.state.endReason;
+      room.lastTickAt = room.status === 'active' ? Date.now() : null;
       this.broadcast(room);
     } else if (room.gameType === 'shashka' && room.shashka) {
       const steps = chooseShashkaBotTurn(room.shashka, difficulty);
@@ -895,11 +988,13 @@ export class RoomManager {
         room.shashka = res.state;
         room.status = res.state.status;
         room.endReason = res.state.endReason;
+        if (room.status !== 'active') room.lastTickAt = null;
         this.broadcast(room);
         if (i < steps.length - 1) {
           await new Promise((r) => setTimeout(r, 260));
         }
       }
+      if (room.status === 'active') room.lastTickAt = Date.now();
     }
   }
 }

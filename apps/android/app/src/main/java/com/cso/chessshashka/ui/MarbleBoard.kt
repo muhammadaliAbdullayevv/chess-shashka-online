@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -107,11 +109,14 @@ fun MarbleBoard(
                     }
                 }
 
-                // 8x8 Natural Maple & Walnut Canvas — strictly 1:1 square!
+                // 8x8 Interactive Board Canvas — strictly 1:1 square!
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
                         .aspectRatio(1f)
+                        .semantics {
+                            contentDescription = "${if (gameType == "chess") "Chess" else "Shashka"} board, ${if (turn == PlayerColor.W) "White" else "Black"} to move"
+                        }
                         .clip(RoundedCornerShape(5.dp))
                         .border(1.dp, Color(0x88362012), RoundedCornerShape(5.dp))
                         .pointerInput(orientation, canInteract, selectedSquare, legalTargets) {
@@ -137,20 +142,21 @@ fun MarbleBoard(
                             val isDark = (r + c) % 2 == 1
                             val topLeft = Offset(ci * sq, ri * sq)
 
-                            // Natural Cream Maple (light) & Rich Walnut (dark)
-                            val sqBrush = if (isDark) {
-                                Brush.linearGradient(
-                                    colors = listOf(Color(0xFF916040), Color(0xFF815335), Color(0xFF72472C)),
-                                    start = topLeft,
-                                    end = Offset(topLeft.x + sq, topLeft.y + sq)
-                                )
+                            val lightColors = if (gameType == "chess") {
+                                listOf(Color(0xFFEEE1C7), Color(0xFFE8D9BC), Color(0xFFDFCEAD))
                             } else {
-                                Brush.linearGradient(
-                                    colors = listOf(Color(0xFFF6E8D2), Color(0xFFEDD9BB), Color(0xFFE3CAAA)),
-                                    start = topLeft,
-                                    end = Offset(topLeft.x + sq, topLeft.y + sq)
-                                )
+                                listOf(Color(0xFFEDDEC2), Color(0xFFE7D6B7), Color(0xFFDDC8A4))
                             }
+                            val darkColors = if (gameType == "chess") {
+                                listOf(Color(0xFF6B8981), Color(0xFF607D75), Color(0xFF546F68))
+                            } else {
+                                listOf(Color(0xFF3E5851), Color(0xFF344B45), Color(0xFF2B3F3A))
+                            }
+                            val sqBrush = Brush.linearGradient(
+                                colors = if (isDark) darkColors else lightColors,
+                                start = topLeft,
+                                end = Offset(topLeft.x + sq, topLeft.y + sq)
+                            )
                             drawRect(brush = sqBrush, topLeft = topLeft, size = Size(sq, sq))
 
                             // Subtle woodgrain line
@@ -161,12 +167,12 @@ fun MarbleBoard(
                                 strokeWidth = 1.1f
                             )
 
-                            val accentFill = if (gameType == "chess") Color(0x52FFD34D) else Color(0x5219E68C)
-                            val accentStroke = if (gameType == "chess") Color(0xFFFFD34D) else Color(0xFF19E68C)
+                            val accentFill = Color(0x52F8C32E)
+                            val accentStroke = AppColors.SelectedSquare
 
                             if (lastMove != null && (lastMove.first == sqName || lastMove.second == sqName)) {
                                 drawRect(
-                                    color = if (gameType == "chess") Color(0x45F5B923) else Color(0x4000C878),
+                                    color = if (gameType == "chess") Color(0x45F8C32E) else Color(0x4016C98B),
                                     topLeft = topLeft,
                                     size = Size(sq, sq)
                                 )
@@ -227,17 +233,16 @@ fun MarbleBoard(
 
                             val capFlag = legalTargets[sqName]
                             if (capFlag != null) {
-                                val dotColor = if (gameType == "chess") Color(0xE6FFD34D) else Color(0xE619E68C)
                                 if (capFlag) {
                                     drawCircle(
-                                        color = dotColor,
+                                        color = AppColors.CaptureIndicator,
                                         radius = sq * 0.43f,
                                         center = center,
                                         style = Stroke(width = sq * 0.085f)
                                     )
                                 } else {
                                     drawCircle(
-                                        color = dotColor,
+                                        color = AppColors.LegalMoveIndicator,
                                         radius = sq * 0.16f,
                                         center = center
                                     )

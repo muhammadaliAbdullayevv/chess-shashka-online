@@ -17,11 +17,42 @@ data class ChessState(
     val enPassant: String? = null,
     val status: String = "active",
     val inCheck: Boolean = false,
+    val halfMoveClock: Int = 0,
+    val positionCounts: Map<String, Int> = emptyMap(),
     val moves: List<String> = emptyList()
 )
 
 object ChessEngine {
     private const val FILES = "abcdefgh"
+
+    private fun positionKey(board: Array<Array<Char?>>, turn: PlayerColor, castling: String, ep: String?): String {
+        val sb = StringBuilder(80)
+        for (r in 0..7) {
+            for (c in 0..7) {
+                sb.append(board[r][c] ?: '.')
+            }
+            sb.append('/')
+        }
+        sb.append(turn.name).append('|').append(castling).append('|').append(ep ?: "-")
+        return sb.toString()
+    }
+
+    private fun isInsufficientMaterial(board: Array<Array<Char?>>): Boolean {
+        val minors = mutableListOf<Pair<Char, Boolean>>()
+        for (r in 0..7) for (c in 0..7) {
+            val p = board[r][c] ?: continue
+            val lc = p.lowercaseChar()
+            if (lc == 'k') continue
+            if (lc == 'p' || lc == 'r' || lc == 'q') return false
+            minors += lc to ((r + c) % 2 == 1)
+        }
+        return when (minors.size) {
+            0 -> true
+            1 -> true // K+N vs K or K+B vs K
+            2 -> minors[0].first == 'b' && minors[1].first == 'b' && minors[0].second == minors[1].second
+            else -> false
+        }
+    }
 
     fun initialState(): ChessState = fromFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
 
@@ -43,8 +74,18 @@ object ChessEngine {
         val turn = if (parts.getOrNull(1) == "b") PlayerColor.B else PlayerColor.W
         val castling = parts.getOrNull(2) ?: "-"
         val ep = parts.getOrNull(3)?.takeIf { it != "-" }
+        val halfMove = parts.getOrNull(4)?.toIntOrNull() ?: 0
         val inCheck = isKingInCheck(board, turn)
-        return ChessState(board = board, turn = turn, castling = castling, enPassant = ep, inCheck = inCheck)
+        val key = positionKey(board, turn, castling, ep)
+        return ChessState(
+            board = board,
+            turn = turn,
+            castling = castling,
+            enPassant = ep,
+            inCheck = inCheck,
+            halfMoveClock = halfMove,
+            positionCounts = mapOf(key to 1)
+        )
     }
 
     private fun coordToSq(r: Int, c: Int): String = "${FILES[c]}${8 - r}"
@@ -259,13 +300,18 @@ object ChessEngine {
         } else null
 
         val nextTurn = state.turn.opposite()
+        val finalCastling = castling.ifEmpty { "-" }
+        val nextHalfMove = if (piece.lowercaseChar() == 'p' || move.isCapture) 0 else state.halfMoveClock + 1
+        val promoSuffix = move.promotion?.toString() ?: ""
         return ChessState(
             board = nb,
             turn = nextTurn,
-            castling = castling.ifEmpty { "-" },
+            castling = finalCastling,
             enPassant = nextEp,
             inCheck = isKingInCheck(nb, nextTurn),
-            moves = state.moves + "${move.from}${move.to}"
+            halfMoveClock = nextHalfMove,
+            positionCounts = state.positionCounts,
+            moves = state.moves + "${move.from}${move.to}$promoSuffix"
         )
     }
 
@@ -285,13 +331,25 @@ object ChessEngine {
             candidates.firstOrNull { it.promotion == promotion } ?: candidates.first()
         } else candidates.first()
 
-        val next = applyRaw(state, chosen)
+        val nextRaw = applyRaw(state, chosen)
+        val key = positionKey(nextRaw.board, nextRaw.turn, nextRaw.castling, nextRaw.enPassant)
+        val nextCounts = state.positionCounts.toMutableMap()
+        val repCount = (nextCounts[key] ?: 0) + 1
+        nextCounts[key] = repCount
+        val next = nextRaw.copy(positionCounts = nextCounts)
+
         val oppMoves = getLegalMoves(next)
-        val status = if (oppMoves.isEmpty()) {
-            if (next.inCheck) {
-                if (state.turn == PlayerColor.W) "white_wins" else "black_wins"
-            } else "draw"
-        } else "active"
+        val status = when {
+            oppMoves.isEmpty() -> {
+                if (next.inCheck) {
+                    if (state.turn == PlayerColor.W) "white_wins" else "black_wins"
+                } else "draw"
+            }
+            isInsufficientMaterial(next.board) -> "draw"
+            next.halfMoveClock >= 100 -> "draw"
+            repCount >= 3 -> "draw"
+            else -> "active"
+        }
         return next.copy(status = status)
     }
 
@@ -328,9 +386,14 @@ object ChessEngine {
         maximizing: Boolean,
         perspective: PlayerColor
     ): Int {
-        if (depth == 0 || state.status != "active") return eval(state, perspective)
+        if (state.status != "active") return eval(state, perspective)
         val moves = getLegalMoves(state).sortedByDescending { if (it.isCapture) 1 else 0 }
-        if (moves.isEmpty()) return eval(state, perspective)
+        if (moves.isEmpty()) {
+            return if (isKingInCheck(state.board, state.turn)) {
+                if (state.turn == perspective) -100_000 - depth else 100_000 + depth
+            } else 0
+        }
+        if (depth == 0) return eval(state, perspective)
         var alpha = alphaIn
         var beta = betaIn
         return if (maximizing) {

@@ -29,6 +29,8 @@ data class ShashkaState(
     val turn: PlayerColor = PlayerColor.W,
     val chainSquare: Coord? = null,
     val pendingCaptures: List<Coord> = emptyList(),
+    val damkaQuietPlies: Int = 0,
+    val historyCounts: Map<String, Int> = emptyMap(),
     val status: String = "active", // active, white_wins, black_wins, draw
     val moves: List<String> = emptyList()
 )
@@ -36,6 +38,13 @@ data class ShashkaState(
 object ShashkaEngine {
     private const val FILES = "abcdefgh"
     private val DIRS = listOf(-1 to -1, -1 to 1, 1 to -1, 1 to 1)
+
+    private fun boardKey(board: Array<Array<Char?>>, turn: PlayerColor): String {
+        val sb = StringBuilder(70)
+        for (r in 0..7) for (c in 0..7) sb.append(board[r][c] ?: '.')
+        sb.append('|').append(turn.name)
+        return sb.toString()
+    }
 
     fun coordToSq(c: Coord): String = "${FILES[c.c]}${8 - c.r}"
 
@@ -240,17 +249,28 @@ object ShashkaEngine {
         for (r in 0..7) for (c in 0..7) {
             if (pieceColor(nb[r][c]) == nextTurn) oppCount++
         }
+        val wasDamkaQuiet = !match.isCapture && isDamka(moving)
+        val nextDamkaQuiet = if (wasDamkaQuiet) state.damkaQuietPlies + 1 else 0
+        val key = boardKey(nb, nextTurn)
+        val nextCounts = state.historyCounts.toMutableMap()
+        val repCount = (nextCounts[key] ?: 0) + 1
+        nextCounts[key] = repCount
+
         val winStatus = if (state.turn == PlayerColor.W) "white_wins" else "black_wins"
         val draft = state.copy(
             board = nb,
             turn = nextTurn,
             chainSquare = null,
             pendingCaptures = emptyList(),
+            damkaQuietPlies = nextDamkaQuiet,
+            historyCounts = nextCounts,
             moves = nextMoves
         )
         val finalStatus = when {
             oppCount == 0 -> winStatus
             getLegalSteps(draft).isEmpty() -> winStatus
+            nextDamkaQuiet >= 30 -> "draw"
+            repCount >= 3 -> "draw"
             else -> "active"
         }
         return draft.copy(status = finalStatus) to true

@@ -53,7 +53,6 @@ export interface PublicUser {
   id: string;
   shortId: string;
   username: string;
-  email: string | null;
   isGuest: boolean;
   eloChess: number;
   eloShashka: number;
@@ -74,6 +73,10 @@ export interface PublicUser {
   dailyChallengesSolved: number;
   ratingHistory: RatingPoint[];
   achievements: AchievementItem[];
+}
+
+export interface SelfUser extends PublicUser {
+  email: string | null;
 }
 
 export interface MatchRecord {
@@ -212,7 +215,6 @@ export function toPublicUser(u: UserRecord): PublicUser {
     id: u.id,
     shortId: numericShortId(u.id),
     username: u.username,
-    email: u.email,
     isGuest: u.isGuest,
     eloChess: u.eloChess,
     eloShashka: u.eloShashka,
@@ -233,6 +235,13 @@ export function toPublicUser(u: UserRecord): PublicUser {
     dailyChallengesSolved: u.dailyChallengesSolved ?? 0,
     ratingHistory: history,
     achievements: computeAchievements(u)
+  };
+}
+
+export function toSelfUser(u: UserRecord): SelfUser {
+  return {
+    ...toPublicUser(u),
+    email: u.email
   };
 }
 
@@ -392,7 +401,7 @@ class JsonFileStore implements DataStore {
       .reverse();
   }
 
-  async getLeaderboard(scope: LeaderboardScope, limit = 25) {
+  async getLeaderboard(scope: LeaderboardScope, limit = 50) {
     return Array.from(this.users.values())
       .filter((u) => !u.isGuest)
       .sort((a, b) => scoreForScope(b, scope) - scoreForScope(a, scope))
@@ -409,11 +418,16 @@ class JsonFileStore implements DataStore {
     return { rank: idx + 1, total: ranked.length };
   }
 
-  async searchUsers(query: string, limit = 15) {
-    const q = query.trim().toLowerCase();
+  async searchUsers(query: string, limit = 20) {
+    const q = query.trim().toLowerCase().replace(/^#/, '');
     if (!q) return [];
     return Array.from(this.users.values())
-      .filter((u) => !u.isGuest && u.username.toLowerCase().includes(q))
+      .filter(
+        (u) =>
+          u.username.toLowerCase().includes(q) ||
+          numericShortId(u.id).slice(1).includes(q)
+      )
+      .sort((a, b) => Number(a.isGuest) - Number(b.isGuest))
       .slice(0, limit)
       .map(toPublicUser);
   }
@@ -457,19 +471,83 @@ class PostgresStore implements DataStore {
         elo_shashka INTEGER NOT NULL DEFAULT 1200,
         games_played INTEGER NOT NULL DEFAULT 0,
         wins INTEGER NOT NULL DEFAULT 0,
+        losses INTEGER NOT NULL DEFAULT 0,
+        draws INTEGER NOT NULL DEFAULT 0,
+        chess_games INTEGER NOT NULL DEFAULT 0,
+        shashka_games INTEGER NOT NULL DEFAULT 0,
+        win_streak INTEGER NOT NULL DEFAULT 0,
+        best_streak INTEGER NOT NULL DEFAULT 0,
+        last_elo_delta_chess INTEGER NOT NULL DEFAULT 0,
+        last_elo_delta_shashka INTEGER NOT NULL DEFAULT 0,
+        bio TEXT NOT NULL DEFAULT 'Always improving...',
+        avatar_id TEXT NOT NULL DEFAULT 'crown',
+        rating_history JSONB NOT NULL DEFAULT '[]'::jsonb,
+        friends JSONB NOT NULL DEFAULT '[]'::jsonb,
+        incoming_friend_requests JSONB NOT NULL DEFAULT '[]'::jsonb,
+        daily_challenge_completed_date TEXT,
+        daily_challenges_solved INTEGER NOT NULL DEFAULT 0,
+        tournaments_joined JSONB NOT NULL DEFAULT '[]'::jsonb,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS losses INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS draws INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS chess_games INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS shashka_games INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS win_streak INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS best_streak INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS last_elo_delta_chess INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS last_elo_delta_shashka INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT 'Always improving...';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_id TEXT NOT NULL DEFAULT 'crown';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS rating_history JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS friends JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS incoming_friend_requests JSONB NOT NULL DEFAULT '[]'::jsonb;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_challenge_completed_date TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_challenges_solved INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS tournaments_joined JSONB NOT NULL DEFAULT '[]'::jsonb;
+
       CREATE TABLE IF NOT EXISTS matches (
         id TEXT PRIMARY KEY,
         game_type TEXT NOT NULL,
         ranked BOOLEAN NOT NULL,
         white_id TEXT NOT NULL,
         black_id TEXT NOT NULL,
+        white_name TEXT,
+        black_name TEXT,
+        elo_delta_white INTEGER,
+        elo_delta_black INTEGER,
         status TEXT NOT NULL,
         end_reason TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE matches ADD COLUMN IF NOT EXISTS white_name TEXT;
+      ALTER TABLE matches ADD COLUMN IF NOT EXISTS black_name TEXT;
+      ALTER TABLE matches ADD COLUMN IF NOT EXISTS elo_delta_white INTEGER;
+      ALTER TABLE matches ADD COLUMN IF NOT EXISTS elo_delta_black INTEGER;
+
+      CREATE TABLE IF NOT EXISTS tournaments (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        game_type TEXT NOT NULL,
+        time_control_id TEXT NOT NULL,
+        starts_at TIMESTAMPTZ NOT NULL,
+        min_elo INTEGER NOT NULL DEFAULT 1000,
+        max_players INTEGER NOT NULL DEFAULT 64,
+        participants JSONB NOT NULL DEFAULT '[]'::jsonb,
+        status TEXT NOT NULL DEFAULT 'upcoming'
+      );
     `);
+
+    const tRes = await this.pool.query('SELECT COUNT(*)::int AS cnt FROM tournaments');
+    if (Number(tRes.rows[0]?.cnt ?? 0) === 0) {
+      for (const t of this.tournaments) {
+        await this.pool.query(
+          `INSERT INTO tournaments (id, title, game_type, time_control_id, starts_at, min_elo, max_players, participants, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9) ON CONFLICT (id) DO NOTHING`,
+          [t.id, t.title, t.gameType, t.timeControlId, t.startsAt, t.minElo, t.maxPlayers, JSON.stringify(t.participants), t.status]
+        );
+      }
+    }
   }
 
   private mapRow(r: Record<string, unknown>): UserRecord {
@@ -483,6 +561,22 @@ class PostgresStore implements DataStore {
       eloShashka: Number(r.elo_shashka),
       gamesPlayed: Number(r.games_played),
       wins: Number(r.wins),
+      losses: Number(r.losses ?? 0),
+      draws: Number(r.draws ?? 0),
+      chessGames: Number(r.chess_games ?? 0),
+      shashkaGames: Number(r.shashka_games ?? 0),
+      winStreak: Number(r.win_streak ?? 0),
+      bestStreak: Number(r.best_streak ?? 0),
+      lastEloDeltaChess: Number(r.last_elo_delta_chess ?? 0),
+      lastEloDeltaShashka: Number(r.last_elo_delta_shashka ?? 0),
+      bio: r.bio ? String(r.bio) : 'Always improving...',
+      avatarId: r.avatar_id ? String(r.avatar_id) : 'crown',
+      ratingHistory: Array.isArray(r.rating_history) ? (r.rating_history as RatingPoint[]) : [],
+      friends: Array.isArray(r.friends) ? (r.friends as string[]) : [],
+      incomingFriendRequests: Array.isArray(r.incoming_friend_requests) ? (r.incoming_friend_requests as string[]) : [],
+      dailyChallengeCompletedDate: r.daily_challenge_completed_date ? String(r.daily_challenge_completed_date) : null,
+      dailyChallengesSolved: Number(r.daily_challenges_solved ?? 0),
+      tournamentsJoined: Array.isArray(r.tournaments_joined) ? (r.tournaments_joined as string[]) : [],
       createdAt: new Date(String(r.created_at)).toISOString()
     };
   }
@@ -504,8 +598,8 @@ class PostgresStore implements DataStore {
 
   async createUser(user: UserRecord) {
     await this.pool.query(
-      `INSERT INTO users (id, username, email, password_hash, is_guest, elo_chess, elo_shashka, games_played, wins, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      `INSERT INTO users (id, username, email, password_hash, is_guest, elo_chess, elo_shashka, games_played, wins, losses, draws, chess_games, shashka_games, win_streak, best_streak, last_elo_delta_chess, last_elo_delta_shashka, bio, avatar_id, rating_history, friends, incoming_friend_requests, daily_challenge_completed_date, daily_challenges_solved, tournaments_joined, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21::jsonb,$22::jsonb,$23,$24,$25::jsonb,$26)`,
       [
         user.id,
         user.username,
@@ -516,6 +610,22 @@ class PostgresStore implements DataStore {
         user.eloShashka,
         user.gamesPlayed,
         user.wins,
+        user.losses ?? 0,
+        user.draws ?? 0,
+        user.chessGames ?? 0,
+        user.shashkaGames ?? 0,
+        user.winStreak ?? 0,
+        user.bestStreak ?? 0,
+        user.lastEloDeltaChess ?? 0,
+        user.lastEloDeltaShashka ?? 0,
+        user.bio ?? 'Always improving...',
+        user.avatarId ?? 'crown',
+        JSON.stringify(user.ratingHistory ?? []),
+        JSON.stringify(user.friends ?? []),
+        JSON.stringify(user.incomingFriendRequests ?? []),
+        user.dailyChallengeCompletedDate ?? null,
+        user.dailyChallengesSolved ?? 0,
+        JSON.stringify(user.tournamentsJoined ?? []),
         user.createdAt
       ]
     );
@@ -524,7 +634,7 @@ class PostgresStore implements DataStore {
 
   async updateUser(user: UserRecord) {
     await this.pool.query(
-      `UPDATE users SET username=$2, email=$3, password_hash=$4, is_guest=$5, elo_chess=$6, elo_shashka=$7, games_played=$8, wins=$9 WHERE id=$1`,
+      `UPDATE users SET username=$2, email=$3, password_hash=$4, is_guest=$5, elo_chess=$6, elo_shashka=$7, games_played=$8, wins=$9, losses=$10, draws=$11, chess_games=$12, shashka_games=$13, win_streak=$14, best_streak=$15, last_elo_delta_chess=$16, last_elo_delta_shashka=$17, bio=$18, avatar_id=$19, rating_history=$20::jsonb, friends=$21::jsonb, incoming_friend_requests=$22::jsonb, daily_challenge_completed_date=$23, daily_challenges_solved=$24, tournaments_joined=$25::jsonb WHERE id=$1`,
       [
         user.id,
         user.username,
@@ -534,7 +644,23 @@ class PostgresStore implements DataStore {
         user.eloChess,
         user.eloShashka,
         user.gamesPlayed,
-        user.wins
+        user.wins,
+        user.losses ?? 0,
+        user.draws ?? 0,
+        user.chessGames ?? 0,
+        user.shashkaGames ?? 0,
+        user.winStreak ?? 0,
+        user.bestStreak ?? 0,
+        user.lastEloDeltaChess ?? 0,
+        user.lastEloDeltaShashka ?? 0,
+        user.bio ?? 'Always improving...',
+        user.avatarId ?? 'crown',
+        JSON.stringify(user.ratingHistory ?? []),
+        JSON.stringify(user.friends ?? []),
+        JSON.stringify(user.incomingFriendRequests ?? []),
+        user.dailyChallengeCompletedDate ?? null,
+        user.dailyChallengesSolved ?? 0,
+        JSON.stringify(user.tournamentsJoined ?? [])
       ]
     );
     return user;
@@ -542,14 +668,18 @@ class PostgresStore implements DataStore {
 
   async recordMatch(match: MatchRecord) {
     await this.pool.query(
-      `INSERT INTO matches (id, game_type, ranked, white_id, black_id, status, end_reason, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      `INSERT INTO matches (id, game_type, ranked, white_id, black_id, white_name, black_name, elo_delta_white, elo_delta_black, status, end_reason, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [
         match.id,
         match.gameType,
         match.ranked,
         match.whiteId,
         match.blackId,
+        match.whiteName ?? null,
+        match.blackName ?? null,
+        match.eloDeltaWhite ?? null,
+        match.eloDeltaBlack ?? null,
         match.status,
         match.endReason ?? null,
         match.createdAt
@@ -568,13 +698,17 @@ class PostgresStore implements DataStore {
       ranked: Boolean(r.ranked),
       whiteId: String(r.white_id),
       blackId: String(r.black_id),
+      whiteName: r.white_name ? String(r.white_name) : undefined,
+      blackName: r.black_name ? String(r.black_name) : undefined,
+      eloDeltaWhite: r.elo_delta_white != null ? Number(r.elo_delta_white) : undefined,
+      eloDeltaBlack: r.elo_delta_black != null ? Number(r.elo_delta_black) : undefined,
       status: String(r.status) as GameStatus,
       endReason: r.end_reason ? (String(r.end_reason) as GameEndReason) : undefined,
       createdAt: new Date(String(r.created_at)).toISOString()
     }));
   }
 
-  async getLeaderboard(scope: LeaderboardScope, limit = 25) {
+  async getLeaderboard(scope: LeaderboardScope, limit = 50) {
     const order =
       scope === 'chess'
         ? 'elo_chess DESC'
@@ -589,31 +723,75 @@ class PostgresStore implements DataStore {
   }
 
   async getUserRank(userId: string, scope: LeaderboardScope) {
-    const list = await this.getLeaderboard(scope, 500);
-    const idx = list.findIndex((u) => u.id === userId);
-    if (idx === -1) return null;
-    return { rank: idx + 1, total: list.length };
+    const u = await this.getUserById(userId);
+    if (!u || u.isGuest) return null;
+    const col =
+      scope === 'chess'
+        ? 'elo_chess'
+        : scope === 'shashka'
+          ? 'elo_shashka'
+          : '(elo_chess + elo_shashka) / 2.0';
+    const score = scoreForScope(u, scope);
+    const res = await this.pool.query(
+      `SELECT (SELECT COUNT(*)::int FROM users WHERE is_guest = false AND (${col}) > $1) + 1 AS rank,
+              (SELECT COUNT(*)::int FROM users WHERE is_guest = false) AS total`,
+      [score]
+    );
+    return { rank: Number(res.rows[0].rank), total: Number(res.rows[0].total) };
   }
 
-  async searchUsers(query: string, limit = 15) {
+  async searchUsers(query: string, limit = 20) {
     const res = await this.pool.query(
-      `SELECT * FROM users WHERE is_guest = false AND LOWER(username) LIKE LOWER($1) LIMIT $2`,
+      `SELECT * FROM users WHERE LOWER(username) LIKE LOWER($1) ORDER BY is_guest ASC LIMIT $2`,
       [`%${query.trim()}%`, limit]
     );
     return res.rows.map((r) => toPublicUser(this.mapRow(r)));
   }
 
   async getTournaments() {
-    return this.tournaments;
+    const res = await this.pool.query('SELECT * FROM tournaments ORDER BY starts_at ASC');
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      title: String(r.title),
+      gameType: String(r.game_type) as GameType,
+      timeControlId: String(r.time_control_id),
+      startsAt: new Date(String(r.starts_at)).toISOString(),
+      minElo: Number(r.min_elo),
+      maxPlayers: Number(r.max_players),
+      participants: Array.isArray(r.participants) ? (r.participants as string[]) : [],
+      status: String(r.status) as 'upcoming' | 'live' | 'completed'
+    }));
   }
 
   async joinTournament(tournamentId: string, userId: string) {
-    const t = this.tournaments.find((x) => x.id === tournamentId);
-    if (!t) return null;
-    if (!t.participants.includes(userId) && t.participants.length < t.maxPlayers) {
-      t.participants.push(userId);
+    const tRes = await this.pool.query('SELECT * FROM tournaments WHERE id = $1', [tournamentId]);
+    if (!tRes.rows[0]) return null;
+    const row = tRes.rows[0];
+    const participants: string[] = Array.isArray(row.participants) ? row.participants : [];
+    const maxPlayers = Number(row.max_players);
+    if (!participants.includes(userId) && participants.length < maxPlayers) {
+      participants.push(userId);
+      await this.pool.query('UPDATE tournaments SET participants = $2::jsonb WHERE id = $1', [
+        tournamentId,
+        JSON.stringify(participants)
+      ]);
+      const u = await this.getUserById(userId);
+      if (u) {
+        u.tournamentsJoined = Array.from(new Set([...(u.tournamentsJoined ?? []), tournamentId]));
+        await this.updateUser(u);
+      }
     }
-    return t;
+    return {
+      id: String(row.id),
+      title: String(row.title),
+      gameType: String(row.game_type) as GameType,
+      timeControlId: String(row.time_control_id),
+      startsAt: new Date(String(row.starts_at)).toISOString(),
+      minElo: Number(row.min_elo),
+      maxPlayers,
+      participants,
+      status: String(row.status) as 'upcoming' | 'live' | 'completed'
+    };
   }
 }
 

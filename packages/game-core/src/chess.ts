@@ -8,16 +8,23 @@ export interface ChessState {
   inCheck: boolean;
   status: GameStatus;
   endReason?: GameEndReason;
+  historyCounts?: Record<string, number>;
+}
+
+function fenPositionKey(fen: string): string {
+  return fen.split(' ').slice(0, 4).join(' ');
 }
 
 export function createChessState(): ChessState {
   const chess = new Chess();
+  const fen = chess.fen();
   return {
-    fen: chess.fen(),
+    fen,
     turn: 'w',
     moves: [],
     inCheck: false,
-    status: 'active'
+    status: 'active',
+    historyCounts: { [fenPositionKey(fen)]: 1 }
   };
 }
 
@@ -70,7 +77,18 @@ export function applyChessMove(
     return null;
   }
 
-  const { status, endReason } = resolveChessStatus(chess);
+  const nextFen = chess.fen();
+  const key = fenPositionKey(nextFen);
+  const nextCounts: Record<string, number> = {
+    ...(state.historyCounts ?? { [fenPositionKey(state.fen)]: 1 }),
+    [key]: ((state.historyCounts ?? {})[key] ?? 0) + 1
+  };
+
+  let { status, endReason } = resolveChessStatus(chess);
+  if (status === 'active' && nextCounts[key] >= 3) {
+    status = 'draw';
+    endReason = 'threefold_repetition';
+  }
   const moves: MoveRecord[] = [
     ...state.moves,
     {
@@ -85,12 +103,13 @@ export function applyChessMove(
 
   return {
     state: {
-      fen: chess.fen(),
+      fen: nextFen,
       turn: chess.turn() as PlayerColor,
       moves,
       inCheck: chess.inCheck(),
       status,
-      endReason
+      endReason,
+      historyCounts: nextCounts
     },
     captured: move.captured !== undefined
   };

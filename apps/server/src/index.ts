@@ -1,14 +1,55 @@
 import http from 'node:http';
-import express, { Request } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
 import { TIME_CONTROLS } from '@cso/game-core';
 import { createAuthRouter, verifyUserToken } from './auth.js';
 import { RoomManager } from './rooms.js';
-import { createStore, LeaderboardScope, toPublicUser } from './store.js';
+import { createStore, LeaderboardScope, toPublicUser, toSelfUser } from './store.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
-const CORS_ORIGIN = process.env.CORS_ORIGIN ?? '*';
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://shashkachess.mabdullayev.dev',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000'
+];
+const CORS_ORIGINS = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+  : DEFAULT_ALLOWED_ORIGINS;
+
+function corsOriginCheck(origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) {
+  // Allow native mobile / curl requests without an Origin header, or allowed web origins
+  if (!origin || CORS_ORIGINS.includes('*') || CORS_ORIGINS.includes(origin)) {
+    callback(null, true);
+    return;
+  }
+  callback(null, false);
+}
+
+function createRateLimiter(windowMs: number, maxHits: number) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const key = `${req.ip ?? 'unknown'}:${req.baseUrl}${req.path}`;
+    const now = Date.now();
+    const cur = buckets.get(key);
+    if (!cur || cur.resetAt <= now) {
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      if (buckets.size > 5000) {
+        for (const [k, v] of buckets) {
+          if (v.resetAt <= now) buckets.delete(k);
+        }
+      }
+      next();
+      return;
+    }
+    if (cur.count >= maxHits) {
+      res.status(429).json({ error: 'TOO_MANY_REQUESTS' });
+      return;
+    }
+    cur.count += 1;
+    next();
+  };
+}
 
 interface DailyChallengeDef {
   id: string;
@@ -72,19 +113,23 @@ async function main() {
   await store.init();
 
   const app = express();
-  app.use(cors({ origin: CORS_ORIGIN === '*' ? true : CORS_ORIGIN.split(','), credentials: true }));
-  app.use(express.json());
+  app.set('trust proxy', 1);
+  app.use(cors({ origin: corsOriginCheck, credentials: true }));
+  app.use(express.json({ limit: '64kb' }));
+
+  const authRateLimit = createRateLimiter(60_000, 30);
+  const apiWriteRateLimit = createRateLimiter(60_000, 60);
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true, service: 'chess-shashka-server', timeControls: TIME_CONTROLS });
   });
 
-  app.use('/api/auth', createAuthRouter(store));
+  app.use('/api/auth', authRateLimit, createAuthRouter(store));
 
   const server = http.createServer(app);
   const io = new Server(server, {
     cors: {
-      origin: CORS_ORIGIN === '*' ? true : CORS_ORIGIN.split(','),
+      origin: corsOriginCheck,
       credentials: true
     }
   });
@@ -92,6 +137,11 @@ async function main() {
   const roomManager = new RoomManager(io, store);
 
   app.get('/api/rooms/:code', (req, res) => {
+    const uid = getAuthUserId(req);
+    if (!uid) {
+      res.status(401).json({ error: 'UNAUTHORIZED' });
+      return;
+    }
     const room = roomManager.getRoomByCode(req.params.code);
     if (!room) {
       res.status(404).json({ error: 'ROOM_NOT_FOUND' });
@@ -104,7 +154,8 @@ async function main() {
     const raw = String(req.query.game ?? 'overall');
     const scope: LeaderboardScope =
       raw === 'chess' ? 'chess' : raw === 'shashka' ? 'shashka' : 'overall';
-    const players = await store.getLeaderboard(scope, 25);
+    const limit = Math.min(100, Math.max(10, Number(req.query.limit ?? 50)));
+    const players = await store.getLeaderboard(scope, limit);
     const uid = getAuthUserId(req);
     const myRank = uid ? await store.getUserRank(uid, scope) : null;
     const me = uid ? await store.getUserById(uid) : null;
@@ -138,10 +189,15 @@ async function main() {
       return;
     }
     const matches = await store.getUserMatches(uid, 20);
-    res.json({ user: toPublicUser(u), matches });
+    res.json({ user: toSelfUser(u), matches });
   });
 
   app.get('/api/profile/:id', async (req, res) => {
+    const uid = getAuthUserId(req);
+    if (!uid) {
+      res.status(401).json({ error: 'UNAUTHORIZED' });
+      return;
+    }
     const u = await store.getUserById(req.params.id);
     if (!u) {
       res.status(404).json({ error: 'USER_NOT_FOUND' });
@@ -152,7 +208,7 @@ async function main() {
     res.json({ user: toPublicUser(u), matches, online });
   });
 
-  app.patch('/api/profile', async (req, res) => {
+  app.patch('/api/profile', apiWriteRateLimit, async (req, res) => {
     const uid = getAuthUserId(req);
     if (!uid) {
       res.status(401).json({ error: 'UNAUTHORIZED' });
@@ -163,14 +219,14 @@ async function main() {
       res.status(404).json({ error: 'USER_NOT_FOUND' });
       return;
     }
-    const { username, bio, avatarId } = req.body as {
+    const { username, bio, avatarId } = (req.body ?? {}) as {
       username?: string;
       bio?: string;
       avatarId?: string;
     };
     if (typeof username === 'string') {
       const clean = username.trim();
-      if (clean.length < 3 || clean.length > 24) {
+      if (clean.length < 3 || clean.length > 24 || !/^[A-Za-z0-9_.-]+$/.test(clean)) {
         res.status(400).json({ error: 'INVALID_USERNAME' });
         return;
       }
@@ -188,13 +244,13 @@ async function main() {
       u.avatarId = avatarId.trim().slice(0, 24);
     }
     await store.updateUser(u);
-    res.json({ user: toPublicUser(u) });
+    res.json({ user: toSelfUser(u) });
   });
 
   app.get('/api/players/search', async (req, res) => {
     const q = String(req.query.q ?? '');
     const onlineSet = new Set(roomManager.getOnlineUserIds());
-    const users = await store.searchUsers(q, 15);
+    const users = await store.searchUsers(q, 20);
     res.json({
       players: users.map((p) => ({ ...p, online: onlineSet.has(p.id) }))
     });
@@ -225,14 +281,14 @@ async function main() {
     res.json({ friends, requests });
   });
 
-  app.post('/api/friends/request', async (req, res) => {
+  app.post('/api/friends/request', apiWriteRateLimit, async (req, res) => {
     const uid = getAuthUserId(req);
     if (!uid) {
       res.status(401).json({ error: 'UNAUTHORIZED' });
       return;
     }
-    const { targetId } = req.body as { targetId?: string };
-    if (!targetId || targetId === uid) {
+    const { targetId } = (req.body ?? {}) as { targetId?: string };
+    if (!targetId || typeof targetId !== 'string' || targetId === uid) {
       res.status(400).json({ error: 'INVALID_TARGET' });
       return;
     }
@@ -250,17 +306,21 @@ async function main() {
     res.json({ ok: true });
   });
 
-  app.post('/api/friends/respond', async (req, res) => {
+  app.post('/api/friends/respond', apiWriteRateLimit, async (req, res) => {
     const uid = getAuthUserId(req);
     if (!uid) {
       res.status(401).json({ error: 'UNAUTHORIZED' });
       return;
     }
-    const { requesterId, accept } = req.body as { requesterId?: string; accept?: boolean };
+    const { requesterId, accept } = (req.body ?? {}) as { requesterId?: string; accept?: boolean };
     const u = await store.getUserById(uid);
-    const reqUser = requesterId ? await store.getUserById(requesterId) : null;
+    const reqUser = requesterId && typeof requesterId === 'string' ? await store.getUserById(requesterId) : null;
     if (!u || !reqUser) {
       res.status(404).json({ error: 'USER_NOT_FOUND' });
+      return;
+    }
+    if (!(u.incomingFriendRequests ?? []).includes(reqUser.id)) {
+      res.status(400).json({ error: 'NO_PENDING_REQUEST' });
       return;
     }
     u.incomingFriendRequests = (u.incomingFriendRequests ?? []).filter((id) => id !== reqUser.id);
@@ -281,10 +341,21 @@ async function main() {
     res.json({ challenge, completed });
   });
 
-  app.post('/api/daily-challenge/complete', async (req, res) => {
+  app.post('/api/daily-challenge/complete', apiWriteRateLimit, async (req, res) => {
     const uid = getAuthUserId(req);
     if (!uid) {
       res.status(401).json({ error: 'UNAUTHORIZED' });
+      return;
+    }
+    const { from, to } = (req.body ?? {}) as { from?: string; to?: string };
+    const challenge = getTodayDailyChallenge();
+    if (
+      typeof from !== 'string' ||
+      typeof to !== 'string' ||
+      from !== challenge.solutionFrom ||
+      to !== challenge.solutionTo
+    ) {
+      res.status(400).json({ error: 'INCORRECT_SOLUTION' });
       return;
     }
     const u = await store.getUserById(uid);
@@ -292,13 +363,12 @@ async function main() {
       res.status(404).json({ error: 'USER_NOT_FOUND' });
       return;
     }
-    const challenge = getTodayDailyChallenge();
     if (u.dailyChallengeCompletedDate !== challenge.date) {
       u.dailyChallengeCompletedDate = challenge.date;
       u.dailyChallengesSolved = (u.dailyChallengesSolved ?? 0) + 1;
       await store.updateUser(u);
     }
-    res.json({ ok: true, user: toPublicUser(u) });
+    res.json({ ok: true, user: toSelfUser(u) });
   });
 
   app.get('/api/tournaments', async (req, res) => {
@@ -313,10 +383,34 @@ async function main() {
     });
   });
 
-  app.post('/api/tournaments/:id/join', async (req, res) => {
+  app.post('/api/tournaments/:id/join', apiWriteRateLimit, async (req, res) => {
     const uid = getAuthUserId(req);
     if (!uid) {
       res.status(401).json({ error: 'UNAUTHORIZED' });
+      return;
+    }
+    const u = await store.getUserById(uid);
+    if (!u) {
+      res.status(404).json({ error: 'USER_NOT_FOUND' });
+      return;
+    }
+    if (u.isGuest) {
+      res.status(403).json({ error: 'REGISTERED_ACCOUNT_REQUIRED' });
+      return;
+    }
+    const list = await store.getTournaments();
+    const target = list.find((t) => t.id === req.params.id);
+    if (!target) {
+      res.status(404).json({ error: 'TOURNAMENT_NOT_FOUND' });
+      return;
+    }
+    const playerElo = target.gameType === 'chess' ? u.eloChess : u.eloShashka;
+    if (playerElo < target.minElo) {
+      res.status(403).json({ error: 'ELO_TOO_LOW' });
+      return;
+    }
+    if (!target.participants.includes(uid) && target.participants.length >= target.maxPlayers) {
+      res.status(409).json({ error: 'TOURNAMENT_FULL' });
       return;
     }
     const updated = await store.joinTournament(req.params.id, uid);

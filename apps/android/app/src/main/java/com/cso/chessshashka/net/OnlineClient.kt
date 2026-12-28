@@ -74,6 +74,19 @@ data class DailyChallengeInfo(
     val completed: Boolean
 )
 
+data class MatchHistoryItem(
+    val id: String,
+    val gameType: String,
+    val whiteId: String,
+    val blackId: String,
+    val whiteName: String,
+    val blackName: String,
+    val eloDeltaWhite: Int?,
+    val eloDeltaBlack: Int?,
+    val status: String,
+    val createdAt: String
+)
+
 data class OnlineSeat(
     val id: String,
     val username: String,
@@ -108,6 +121,15 @@ data class OnlineRoomSnapshot(
 data class EmoteEvent(
     val fromColor: PlayerColor,
     val emote: String
+)
+
+data class FriendChallengeEvent(
+    val roomId: String,
+    val code: String,
+    val gameType: String,
+    val timeControlId: String,
+    val fromUserId: String,
+    val fromUsername: String
 )
 
 class OnlineClient {
@@ -268,12 +290,45 @@ class OnlineClient {
             }.getOrNull()
         }
 
-    suspend fun completeDailyChallenge(baseUrl: String, token: String): UserProfile? =
+    suspend fun fetchProfileAndMatches(baseUrl: String, token: String): Pair<UserProfile, List<MatchHistoryItem>>? =
         withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("$baseUrl/api/profile")
+                .addHeader("Authorization", "Bearer $token")
+                .build()
+            runCatching {
+                http.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@withContext null
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val user = parseUser(root.getJSONObject("user"))
+                    val mArr = root.optJSONArray("matches") ?: JSONArray()
+                    val matches = List(mArr.length()) { i ->
+                        val m = mArr.getJSONObject(i)
+                        MatchHistoryItem(
+                            id = m.getString("id"),
+                            gameType = m.optString("gameType", "chess"),
+                            whiteId = m.optString("whiteId", ""),
+                            blackId = m.optString("blackId", ""),
+                            whiteName = m.optString("whiteName", "Player"),
+                            blackName = m.optString("blackName", "Opponent"),
+                            eloDeltaWhite = if (m.has("eloDeltaWhite") && !m.isNull("eloDeltaWhite")) m.optInt("eloDeltaWhite") else null,
+                            eloDeltaBlack = if (m.has("eloDeltaBlack") && !m.isNull("eloDeltaBlack")) m.optInt("eloDeltaBlack") else null,
+                            status = m.optString("status", "draw"),
+                            createdAt = m.optString("createdAt", "")
+                        )
+                    }
+                    user to matches
+                }
+            }.getOrNull()
+        }
+
+    suspend fun completeDailyChallenge(baseUrl: String, token: String, from: String, to: String): UserProfile? =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("from", from).put("to", to)
             val req = Request.Builder()
                 .url("$baseUrl/api/daily-challenge/complete")
                 .addHeader("Authorization", "Bearer $token")
-                .post("{}".toRequestBody(jsonType))
+                .post(body.toString().toRequestBody(jsonType))
                 .build()
             runCatching {
                 http.newCall(req).execute().use { resp ->
@@ -354,19 +409,30 @@ class OnlineClient {
             }.getOrNull()
         }
 
+    fun isConnected(): Boolean = socket?.connected() == true
+
     fun connectSocket(
         baseUrl: String,
         token: String,
         onQueue: (Boolean) -> Unit,
         onRoom: (OnlineRoomSnapshot) -> Unit,
         onEmote: (EmoteEvent) -> Unit,
+        onChallenge: (FriendChallengeEvent) -> Unit = {},
         onError: (String) -> Unit
     ) {
         disconnect()
         val opts = IO.Options().apply {
             auth = mapOf("token" to token)
+            reconnection = true
+            reconnectionAttempts = 10
+            timeout = 10_000L
+            transports = arrayOf("websocket", "polling")
         }
         val sock = IO.socket(baseUrl, opts)
+        sock.on(Socket.EVENT_CONNECT_ERROR) { args ->
+            val detail = args.firstOrNull()?.toString() ?: "Connection error"
+            onError("Server connection issue: $detail")
+        }
         sock.on("queue:status") { args ->
             val obj = args.firstOrNull() as? JSONObject ?: return@on
             onQueue(obj.optBoolean("searching", false))
@@ -380,37 +446,76 @@ class OnlineClient {
             val col = if (obj.optString("fromColor") == "b") PlayerColor.B else PlayerColor.W
             onEmote(EmoteEvent(col, obj.optString("emote")))
         }
+        sock.on("friend:challenged") { args ->
+            val obj = args.firstOrNull() as? JSONObject ?: return@on
+            onChallenge(
+                FriendChallengeEvent(
+                    roomId = obj.optString("roomId"),
+                    code = obj.optString("code"),
+                    gameType = obj.optString("gameType", "chess"),
+                    timeControlId = obj.optString("timeControlId", "5+0"),
+                    fromUserId = obj.optString("fromUserId"),
+                    fromUsername = obj.optString("fromUsername", "Friend")
+                )
+            )
+        }
         sock.on("app:error") { args ->
             val obj = args.firstOrNull() as? JSONObject ?: return@on
-            onError(obj.optString("code", "ERROR"))
+            val code = obj.optString("code", "ERROR")
+            val msg = when (code) {
+                "ROOM_NOT_FOUND" -> "Room code not found. Check the code and try again."
+                "RANKED_REQUIRES_LOGIN" -> "Please sign in to play ranked matches."
+                else -> code
+            }
+            onError(msg)
         }
         sock.connect()
         socket = sock
     }
 
-    fun joinQueue(gameType: String, timeControlId: String, ranked: Boolean) {
-        socket?.emit("queue:join", JSONObject().apply {
+    fun joinQueue(gameType: String, timeControlId: String, ranked: Boolean): Boolean {
+        val sock = socket ?: return false
+        if (!sock.connected()) sock.connect()
+        sock.emit("queue:join", JSONObject().apply {
             put("gameType", gameType)
             put("timeControlId", timeControlId)
             put("ranked", ranked)
         })
+        return true
     }
 
     fun leaveQueue() {
         socket?.emit("queue:leave")
     }
 
-    fun createFriendRoom(gameType: String, timeControlId: String) {
-        socket?.emit("room:create_friend", JSONObject().apply {
+    fun createFriendRoom(gameType: String, timeControlId: String): Boolean {
+        val sock = socket ?: return false
+        if (!sock.connected()) sock.connect()
+        sock.emit("room:create_friend", JSONObject().apply {
             put("gameType", gameType)
             put("timeControlId", timeControlId)
         })
+        return true
     }
 
-    fun joinRoom(code: String) {
-        socket?.emit("room:join", JSONObject().apply {
+    fun challengeFriend(targetUserId: String, gameType: String, timeControlId: String): Boolean {
+        val sock = socket ?: return false
+        if (!sock.connected()) sock.connect()
+        sock.emit("friend:challenge", JSONObject().apply {
+            put("targetUserId", targetUserId)
+            put("gameType", gameType)
+            put("timeControlId", timeControlId)
+        })
+        return true
+    }
+
+    fun joinRoom(code: String): Boolean {
+        val sock = socket ?: return false
+        if (!sock.connected()) sock.connect()
+        sock.emit("room:join", JSONObject().apply {
             put("code", code.trim().uppercase())
         })
+        return true
     }
 
     fun sendMove(roomId: String, from: String, to: String, promotion: Char? = null) {

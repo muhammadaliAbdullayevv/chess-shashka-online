@@ -98,6 +98,32 @@ test('Shashka bot selects a legal turn', () => {
   assert.ok(res);
 });
 
+test('Chess state detects threefold repetition via historyCounts', () => {
+  let st = createChessState();
+  const cycle: Array<[string, string]> = [
+    ['g1', 'f3'], ['g8', 'f6'],
+    ['f3', 'g1'], ['f6', 'g8'],
+    ['g1', 'f3'], ['g8', 'f6'],
+    ['f3', 'g1'], ['f6', 'g8']
+  ];
+  for (const [f, t] of cycle) {
+    const r = applyChessMove(st, f, t);
+    if (!r) assert.fail(`Expected move ${f}->${t}`);
+    st = r.state;
+  }
+  assert.equal(st.status, 'draw');
+  assert.equal(st.endReason, 'threefold_repetition');
+});
+
+test('Shashka expert bot returns within time budget', () => {
+  const s = createShashkaState();
+  const t0 = Date.now();
+  const steps = chooseShashkaBotTurn(s, 'expert');
+  const elapsed = Date.now() - t0;
+  assert.ok(steps && steps.length > 0);
+  assert.ok(elapsed < 1000);
+});
+
 test('Chess state validates Fool\'s Mate and bot chooses legal move', () => {
   let c = createChessState();
   c = applyChessMove(c, 'f2', 'f3')!.state;

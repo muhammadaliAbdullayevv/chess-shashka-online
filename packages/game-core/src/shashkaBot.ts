@@ -45,9 +45,10 @@ function alphaBeta(
   alpha: number,
   beta: number,
   maximizing: boolean,
-  perspective: PlayerColor
+  perspective: PlayerColor,
+  deadlineMs: number
 ): number {
-  if (depth === 0 || state.status !== 'active') {
+  if (depth === 0 || state.status !== 'active' || Date.now() >= deadlineMs) {
     return evaluateShashka(state, perspective);
   }
 
@@ -62,19 +63,19 @@ function alphaBeta(
   if (maximizing) {
     let best = -Infinity;
     for (const t of turns) {
-      const val = alphaBeta(t.resultState, depth - 1, alpha, beta, false, perspective);
+      const val = alphaBeta(t.resultState, depth - 1, alpha, beta, false, perspective, deadlineMs);
       best = Math.max(best, val);
       alpha = Math.max(alpha, val);
-      if (beta <= alpha) break;
+      if (beta <= alpha || Date.now() >= deadlineMs) break;
     }
     return best;
   } else {
     let best = Infinity;
     for (const t of turns) {
-      const val = alphaBeta(t.resultState, depth - 1, alpha, beta, true, perspective);
+      const val = alphaBeta(t.resultState, depth - 1, alpha, beta, true, perspective, deadlineMs);
       best = Math.min(best, val);
       beta = Math.min(beta, val);
-      if (beta <= alpha) break;
+      if (beta <= alpha || Date.now() >= deadlineMs) break;
     }
     return best;
   }
@@ -99,17 +100,19 @@ export function chooseShashkaBotTurn(
 
   const perspective = state.turn;
   const depth = DEPTH_BY_DIFFICULTY[difficulty];
+  const deadlineMs = Date.now() + 450;
   let bestScore = -Infinity;
   let bestTurns: Array<Array<{ from: string; to: string }>> = [];
 
   for (const t of turns) {
-    const score = alphaBeta(t.resultState, depth - 1, -Infinity, Infinity, false, perspective);
+    const score = alphaBeta(t.resultState, depth - 1, -Infinity, Infinity, false, perspective, deadlineMs);
     if (score > bestScore) {
       bestScore = score;
       bestTurns = [t.steps];
     } else if (score === bestScore) {
       bestTurns.push(t.steps);
     }
+    if (Date.now() >= deadlineMs) break;
   }
 
   return bestTurns[Math.floor(Math.random() * bestTurns.length)] ?? turns[0].steps;
