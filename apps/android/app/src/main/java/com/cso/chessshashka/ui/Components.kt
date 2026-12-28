@@ -27,6 +27,102 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
+fun GameTableBackground(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(AppColors.FeltTableGradient)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            // Soft tabletop center spotlight + very faint static checkered baize texture
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x38196B4D), Color.Transparent),
+                    center = Offset(size.width * 0.5f, size.height * 0.34f),
+                    radius = size.maxDimension * 0.58f
+                )
+            )
+            val sq = 34.dp.toPx()
+            val cols = (size.width / sq).toInt() + 1
+            val rows = (size.height / sq).toInt() + 1
+            for (r in 0..rows) {
+                for (c in 0..cols) {
+                    if ((r + c) % 2 == 0) {
+                        drawRect(
+                            color = Color(0x09FFFFFF),
+                            topLeft = Offset(c * sq, r * sq),
+                            size = androidx.compose.ui.geometry.Size(sq, sq)
+                        )
+                    }
+                }
+            }
+        }
+        content()
+    }
+}
+
+enum class TactileStyle { GOLD, EMERALD, WOOD, SLATE }
+
+/**
+ * Physical 3D beveled push-button with top highlight rim and thick bottom lip.
+ */
+@Composable
+fun TactileGameButton(
+    modifier: Modifier = Modifier,
+    style: TactileStyle = TactileStyle.GOLD,
+    enabled: Boolean = true,
+    lipDepth: Dp = 4.dp,
+    onClick: () -> Unit,
+    content: @Composable RowScope.() -> Unit
+) {
+    val faceColors = when (style) {
+        TactileStyle.GOLD -> listOf(Color(0xFFFFE26E), Color(0xFFF4B11E), Color(0xFFD68D0A))
+        TactileStyle.EMERALD -> listOf(Color(0xFF3EF0A3), Color(0xFF12BF74), Color(0xFF0A9458))
+        TactileStyle.WOOD -> listOf(Color(0xFF6B4529), Color(0xFF4B2E1A))
+        TactileStyle.SLATE -> listOf(Color(0xFF2B3E36), Color(0xFF172720))
+    }
+    val lipColor = when (style) {
+        TactileStyle.GOLD -> Color(0xFF8F5A04)
+        TactileStyle.EMERALD -> Color(0xFF065C36)
+        TactileStyle.WOOD -> Color(0xFF221208)
+        TactileStyle.SLATE -> Color(0xFF09120E)
+    }
+    val rimColor = when (style) {
+        TactileStyle.GOLD -> Color(0xFFFFF3B8)
+        TactileStyle.EMERALD -> Color(0xFFA7FAD2)
+        TactileStyle.WOOD -> Color(0x66E4B98A)
+        TactileStyle.SLATE -> Color(0x33FFFFFF)
+    }
+    val shape = RoundedCornerShape(AppDimens.ButtonRadius)
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(if (enabled) lipColor else Color(0xFF1A2822))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(bottom = lipDepth)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    if (enabled) Brush.verticalGradient(faceColors)
+                    else Brush.verticalGradient(listOf(Color(0xFF22342C), Color(0xFF1A2822)))
+                )
+                .border(1.2.dp, if (enabled) rimColor else AppColors.BorderSubtle, shape)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            content = content
+        )
+    }
+}
+
+@Composable
 fun PremiumCard(
     modifier: Modifier = Modifier,
     borderColor: Color = AppColors.Border,
@@ -38,7 +134,7 @@ fun PremiumCard(
     val base = modifier
         .clip(shape)
         .background(Brush.verticalGradient(listOf(topTint, AppColors.BgCard)))
-        .border(1.dp, borderColor, shape)
+        .border(1.2.dp, borderColor, shape)
     val finalMod = if (onClick != null) base.clickable(onClick = onClick) else base
     Column(modifier = finalMod.padding(14.dp), content = content)
 }

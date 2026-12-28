@@ -3,11 +3,6 @@ package com.cso.chessshashka.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,29 +50,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-// Exact v4 Premium Gaming Color System
-private val BgDeep = Color(0xFF080F1E)
-private val BgNavy = Color(0xFF0B1426)
-private val BgSecondary = Color(0xFF101C30)
-private val BgCard = Color(0xFF111E32)
-private val BgElevated = Color(0xFF17243A)
-private val BorderMain = Color(0xFF263752)
-private val BorderMuted = Color(0xFF1C2B43)
+// Royal Emerald Tabletop & Carved Walnut Game Palette (zero fintech blue)
+private val BgDeep = AppColors.BgPrimary
+private val BgNavy = AppColors.BgNav
+private val BgSecondary = AppColors.BgSecondary
+private val BgCard = AppColors.BgCard
+private val BgElevated = AppColors.BgElevated
+private val BorderMain = AppColors.Border
+private val BorderMuted = AppColors.BorderSubtle
 
-private val GoldPrimary = Color(0xFFF5B923)
-private val GoldBright = Color(0xFFFFD34D)
-private val GoldDark = Color(0xFFC58A13)
+private val GoldPrimary = AppColors.GoldPrimary
+private val GoldBright = AppColors.GoldBright
+private val GoldDark = AppColors.GoldDeep
 
-private val EmeraldPrimary = Color(0xFF00C878)
-private val EmeraldBright = Color(0xFF19E68C)
-private val EmeraldDark = Color(0xFF006B4B)
+private val EmeraldPrimary = AppColors.EmeraldPrimary
+private val EmeraldBright = AppColors.EmeraldBright
+private val EmeraldDark = AppColors.EmeraldDeep
 
-private val TextPrimary = Color(0xFFF7F9FF)
-private val TextSecondary = Color(0xFFA9B6CC)
-private val TextMuted = Color(0xFF71819B)
-private val SuccessGreen = Color(0xFF20D47A)
-private val DangerRed = Color(0xFFFF5268)
-private val InfoBlue = Color(0xFF4D9CFF)
+private val TextPrimary = AppColors.TextPrimary
+private val TextSecondary = AppColors.TextSecondary
+private val TextMuted = AppColors.TextMuted
+private val SuccessGreen = AppColors.Success
+private val DangerRed = AppColors.Danger
+private val InfoBlue = AppColors.Info
 
 private enum class BottomTab { HOME, RANKINGS, FRIENDS, PROFILE }
 private enum class OverlayMode { NONE, BOT_SETUP, TOURNAMENTS, ONLINE_SETUP, MATCHMAKING, ARENA }
@@ -177,7 +172,15 @@ fun MainScreen(initialJoinCode: String? = null) {
     var pendingPromotion by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showBreakDialog by remember { mutableStateOf(false) }
     var showOnlineSheet by remember { mutableStateOf(false) }
+    var showHomeFriendDialog by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+
+    // Instant-Play Live Home Board State (zero taps or scroll required to start playing)
+    var homeChess by remember { mutableStateOf(ChessEngine.initialState()) }
+    var homeShashka by remember { mutableStateOf(ShashkaEngine.initialState()) }
+    var homeSelectedSq by remember { mutableStateOf<String?>(null) }
+    var homeLastMove by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var homePendingPromo by remember { mutableStateOf<Pair<String, String>?>(null) }
     var isDownloadingUpdate by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableStateOf(0f) }
     var updateError by remember { mutableStateOf<String?>(null) }
@@ -215,6 +218,32 @@ fun MainScreen(initialJoinCode: String? = null) {
         localBlackTimeMs = initMs
         selectedSquare = null
         lastMove = null
+        hintMove = null
+        boardFlipped = false
+        showAnalysis = false
+        showKingInfo = false
+        overlay = OverlayMode.ARENA
+    }
+
+    fun expandHomeBoardToArena() {
+        val initMs = when (setupTimeControl) {
+            "1+0" -> 60_000L
+            "3+2" -> 180_000L
+            "10+0" -> 600_000L
+            else -> 300_000L
+        }
+        onlineRoom = null
+        isLocalBot = true
+        localGameType = setupGame
+        localPlayerColor = PlayerColor.W
+        localChess = homeChess
+        localShashka = homeShashka
+        chessUndoStack = emptyList()
+        shashkaUndoStack = emptyList()
+        localWhiteTimeMs = initMs
+        localBlackTimeMs = initMs
+        selectedSquare = homeSelectedSq
+        lastMove = homeLastMove
         hintMove = null
         boardFlipped = false
         showAnalysis = false
@@ -336,6 +365,37 @@ fun MainScreen(initialJoinCode: String? = null) {
             delay(30 * 60_000L)
             showBreakDialog = true
             SoundPlayer.playNotify(soundEnabled)
+        }
+    }
+
+    // Instant-Play Home Board Bot AI auto-response (zero-tap / zero-scroll play right on Home)
+    LaunchedEffect(activeTab, overlay, setupGame, homeChess, homeShashka, setupBotDifficulty) {
+        if (activeTab != BottomTab.HOME || overlay != OverlayMode.NONE) return@LaunchedEffect
+        if (setupGame == "chess" && homeChess.status == "active" && homeChess.turn == PlayerColor.B) {
+            delay(260)
+            val mv = ChessEngine.chooseBotMove(homeChess, setupBotDifficulty)
+            if (mv != null) {
+                ChessEngine.applyMove(homeChess, mv.from, mv.to, mv.promotion)?.let { next ->
+                    if (mv.isCapture) SoundPlayer.playCapture(soundEnabled) else SoundPlayer.playMove(soundEnabled)
+                    homeChess = next
+                    homeLastMove = mv.from to mv.to
+                }
+            }
+        } else if (setupGame == "shashka" && homeShashka.status == "active" && homeShashka.turn == PlayerColor.B) {
+            delay(260)
+            val steps = ShashkaEngine.chooseBotTurn(homeShashka, setupBotDifficulty)
+            if (!steps.isNullOrEmpty()) {
+                var st = homeShashka
+                var captured = false
+                for (s in steps) {
+                    val res = ShashkaEngine.applyStep(st, s.first, s.second) ?: break
+                    st = res.first
+                    homeLastMove = s.first to s.second
+                    if (s.first[0] != s.second[0] && kotlin.math.abs(s.first[1] - s.second[1]) > 1) captured = true
+                }
+                if (captured) SoundPlayer.playCapture(soundEnabled) else SoundPlayer.playMove(soundEnabled)
+                homeShashka = st
+            }
         }
     }
 
@@ -484,9 +544,9 @@ fun MainScreen(initialJoinCode: String? = null) {
         }
 
         val bgBrush = if (isChess) {
-            Brush.verticalGradient(listOf(Color(0xFF132240), BgDeep))
+            Brush.verticalGradient(listOf(Color(0xFF0E2F23), AppColors.BgPrimary))
         } else {
-            Brush.verticalGradient(listOf(Color(0xFF0A2E23), Color(0xFF061512)))
+            Brush.verticalGradient(listOf(Color(0xFF23160D), Color(0xFF091D15)))
         }
 
         Box(
@@ -1105,13 +1165,13 @@ fun MainScreen(initialJoinCode: String? = null) {
     }
 
     if (overlay == OverlayMode.MATCHMAKING) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(BgDeep)
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
+        GameTableBackground {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1170,6 +1230,7 @@ fun MainScreen(initialJoinCode: String? = null) {
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Cancel Search", color = TextPrimary, fontWeight = FontWeight.Bold) }
+            }
             }
         }
         return
@@ -1306,18 +1367,16 @@ fun MainScreen(initialJoinCode: String? = null) {
                 }
             }
 
-            Button(
-                onClick = { startLocalBotMatch() },
-                colors = ButtonDefaults.buttonColors(containerColor = if (setupGame == "chess") GoldPrimary else EmeraldPrimary),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
+            TactileGameButton(
+                modifier = Modifier.fillMaxWidth(),
+                style = if (setupGame == "chess") TactileStyle.GOLD else TactileStyle.EMERALD,
+                lipDepth = 4.dp,
+                onClick = { startLocalBotMatch() }
             ) {
                 Text(
-                    text = "Start ${if (setupGame == "chess") "Chess" else "Checkers"} vs Bot",
-                    color = BgDeep,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = "⚔  Start ${if (setupGame == "chess") "Chess" else "Checkers"} vs Bot",
+                    color = AppColors.WoodDark,
+                    fontWeight = FontWeight.Black,
                     fontSize = 15.sp
                 )
             }
@@ -1395,28 +1454,38 @@ fun MainScreen(initialJoinCode: String? = null) {
     }
 
     // =========================================================================
-    // MAIN SCAFFOLD WITH 4-TAB BOTTOM NAVIGATION (HOME, RANKINGS, FRIENDS, PROFILE)
+    // MAIN SCAFFOLD WITH 4-TAB CARVED GAME DOCK (HOME, RANKINGS, FRIENDS, PROFILE)
     // =========================================================================
     Scaffold(
-        containerColor = BgDeep,
+        containerColor = AppColors.BgPrimary,
         bottomBar = {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(BgNavy)
-                    .border(0.8.dp, BorderMuted)
-                    .navigationBarsPadding()
-                    .padding(vertical = 8.dp, horizontal = 10.dp),
-                horizontalArrangement = Arrangement.SpaceAround
+                    .background(Brush.verticalGradient(listOf(AppColors.WoodMid, AppColors.WoodDark)))
             ) {
-                BottomNavItem(Icons.Rounded.Home, Strings.get(locale, "tabHome"), activeTab == BottomTab.HOME) { activeTab = BottomTab.HOME }
-                BottomNavItem(Icons.Rounded.EmojiEvents, Strings.get(locale, "tabRanking"), activeTab == BottomTab.RANKINGS) { activeTab = BottomTab.RANKINGS }
-                BottomNavItem(Icons.Rounded.Groups, Strings.get(locale, "navFriends"), activeTab == BottomTab.FRIENDS) { activeTab = BottomTab.FRIENDS }
-                BottomNavItem(Icons.Rounded.Person, Strings.get(locale, "tabProfile"), activeTab == BottomTab.PROFILE) { activeTab = BottomTab.PROFILE }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(AppColors.WoodBorder.copy(alpha = 0.7f))
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(vertical = 6.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceAround
+                ) {
+                    BottomNavItem(Icons.Rounded.Casino, Strings.get(locale, "tabHome"), activeTab == BottomTab.HOME) { activeTab = BottomTab.HOME }
+                    BottomNavItem(Icons.Rounded.EmojiEvents, Strings.get(locale, "tabRanking"), activeTab == BottomTab.RANKINGS) { activeTab = BottomTab.RANKINGS }
+                    BottomNavItem(Icons.Rounded.Groups, Strings.get(locale, "navFriends"), activeTab == BottomTab.FRIENDS) { activeTab = BottomTab.FRIENDS }
+                    BottomNavItem(Icons.Rounded.Person, Strings.get(locale, "tabProfile"), activeTab == BottomTab.PROFILE) { activeTab = BottomTab.PROFILE }
+                }
             }
         }
     ) { innerPadding ->
-        Box(
+        GameTableBackground(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -1424,323 +1493,375 @@ fun MainScreen(initialJoinCode: String? = null) {
         ) {
             when (activeTab) {
                 BottomTab.HOME -> {
+                    val isChessHome = setupGame == "chess"
+                    val myEloHome = if (isChessHome) (profile?.eloChess ?: 1200) else (profile?.eloShashka ?: 1200)
+                    val homeLegalTargets: Map<String, Boolean> = remember(homeSelectedSq, isChessHome, homeChess, homeShashka) {
+                        val sel = homeSelectedSq ?: return@remember emptyMap()
+                        if (isChessHome) {
+                            if (homeChess.status != "active" || homeChess.turn != PlayerColor.W) emptyMap()
+                            else ChessEngine.getLegalMoves(homeChess).filter { it.from == sel }.associate { it.to to it.isCapture }
+                        } else {
+                            if (homeShashka.status != "active" || homeShashka.turn != PlayerColor.W) emptyMap()
+                            else ShashkaEngine.getLegalSteps(homeShashka).filter { it.from == sel }.associate { it.to to it.isCapture }
+                        }
+                    }
+                    val homeMandatory: Set<String> = remember(isChessHome, homeShashka) {
+                        if (isChessHome || homeShashka.status != "active" || homeShashka.turn != PlayerColor.W) emptySet()
+                        else ShashkaEngine.getLegalSteps(homeShashka).filter { it.isCapture }.map { it.from }.toSet()
+                    }
+
+                    // ZERO-SCROLL SINGLE-SCREEN TABLETOP ARENA HOME
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Home Header
+                        // 1. Compact Player Game HUD (No banking cards)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Brush.linearGradient(listOf(GoldBright, GoldDark))),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("♛", color = BgDeep, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                                }
-                                Column {
-                                    Text(Strings.get(locale, "brandChess"), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 19.sp)
-                                    Text(Strings.get(locale, "brandCheckers"), color = GoldBright, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 19.sp)
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(BgCard)
-                                        .border(1.dp, BorderMain, RoundedCornerShape(12.dp))
-                                        .clickable { toast("Daily Challenge ready!") },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", tint = TextPrimary, modifier = Modifier.size(20.dp))
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(BgCard)
-                                        .border(1.dp, BorderMain, RoundedCornerShape(12.dp))
-                                        .clickable { showAppSettingsDialog = true },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = TextPrimary, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
-
-                        // Cinematic 3D Hero Banner with gentle floating animation
-                        val infiniteTransition = rememberInfiniteTransition(label = "heroFloat")
-                        val heroOffsetY by infiniteTransition.animateFloat(
-                            initialValue = 0f,
-                            targetValue = if (reducedMotion) 0f else -6f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 3200),
-                                repeatMode = RepeatMode.Reverse
-                            ),
-                            label = "heroY"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(198.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .border(1.dp, AppColors.Border, RoundedCornerShape(22.dp))
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.hero_arena),
-                                contentDescription = "Chess & Checkers 3D Arena",
-                                contentScale = ContentScale.Crop,
+                            Row(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .offset(y = heroOffsetY.dp)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.Transparent, BgDeep.copy(alpha = 0.55f), BgDeep.copy(alpha = 0.94f))
-                                        )
-                                    )
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(14.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Brush.verticalGradient(listOf(AppColors.WoodMid, AppColors.WoodDark)))
+                                    .border(1.4.dp, GoldPrimary.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                    .clickable { activeTab = BottomTab.PROFILE }
+                                    .padding(start = 4.dp, end = 12.dp, top = 3.dp, bottom = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = buildAnnotatedString {
-                                        withStyle(SpanStyle(color = TextPrimary)) { append(Strings.get(locale, "heroTitlePrefix")) }
-                                        withStyle(SpanStyle(color = GoldBright)) { append(Strings.get(locale, "heroTitleAccent")) }
-                                    },
-                                    fontSize = 24.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                PlayerAvatar(
+                                    username = profile?.username ?: "Player",
+                                    avatarId = profile?.avatarId ?: "crown",
+                                    size = 30.dp,
+                                    ringColor = GoldBright
                                 )
-                                Text(
-                                    text = Strings.get(locale, "heroSubtitle"),
-                                    color = TextSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-
-                        // 2x2 Interactive Game Cards
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            HomeModeCard(
-                                modifier = Modifier.weight(1f),
-                                title = Strings.get(locale, "cardPlayOnline"),
-                                subtitle = Strings.get(locale, "cardPlayOnlineDesc"),
-                                accent = GoldPrimary,
-                                topGradient = Color(0xFF12362C),
-                                onClick = {
-                                    setupGame = "chess"
-                                    overlay = OverlayMode.ONLINE_SETUP
-                                },
-                                iconContent = {
-                                    Chess3DCardArt(modifier = Modifier.size(62.dp))
-                                }
-                            )
-                            HomeModeCard(
-                                modifier = Modifier.weight(1f),
-                                title = Strings.get(locale, "cardPlayBot"),
-                                subtitle = Strings.get(locale, "cardPlayBotDesc"),
-                                accent = EmeraldPrimary,
-                                topGradient = Color(0xFF0E383A),
-                                onClick = { overlay = OverlayMode.BOT_SETUP },
-                                iconContent = {
-                                    Image(
-                                        painter = painterResource(R.drawable.ai_robot),
-                                        contentDescription = "AI Robot",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(58.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                    )
-                                }
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            HomeModeCard(
-                                modifier = Modifier.weight(1f),
-                                title = Strings.get(locale, "cardPlayCheckers"),
-                                subtitle = Strings.get(locale, "cardPlayCheckersDesc"),
-                                accent = EmeraldPrimary,
-                                topGradient = Color(0xFF2E3818),
-                                onClick = {
-                                    setupGame = "shashka"
-                                    overlay = OverlayMode.ONLINE_SETUP
-                                },
-                                iconContent = {
-                                    Checkers3DCardArt(modifier = Modifier.size(width = 72.dp, height = 56.dp))
-                                }
-                            )
-                            HomeModeCard(
-                                modifier = Modifier.weight(1f),
-                                title = Strings.get(locale, "cardTournaments"),
-                                subtitle = Strings.get(locale, "cardTournamentsDesc"),
-                                accent = GoldPrimary,
-                                topGradient = Color(0xFF473110),
-                                onClick = { overlay = OverlayMode.TOURNAMENTS },
-                                iconContent = {
-                                    Image(
-                                        painter = painterResource(R.drawable.gold_trophy),
-                                        contentDescription = "Tournaments",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(58.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                    )
-                                }
-                            )
-                        }
-
-                        // Daily Challenge Strip
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(BgCard)
-                                .border(1.dp, BorderMain, RoundedCornerShape(18.dp))
-                                .clickable {
-                                    dailyChallenge?.let { dc ->
-                                        dailyState = ChessEngine.fromFen(dc.fen)
-                                        dailySelected = null
-                                        dailyFeedback = null
-                                        dailyShowHint = false
-                                        showDailyDialog = true
-                                    }
-                                }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(GoldPrimary.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = GoldBright)
-                                }
                                 Column {
-                                    Text("Daily Challenge", color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                                     Text(
-                                        text = dailyChallenge?.title ?: "Solve today's tactical puzzle!",
-                                        color = TextSecondary,
-                                        fontSize = 11.sp,
+                                        text = profile?.username ?: "Guest",
+                                        color = TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    Text(
+                                        text = "★ $myEloHome ELO",
+                                        color = GoldBright,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
                                 }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Brush.linearGradient(listOf(GoldBright, GoldPrimary)))
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Brush.verticalGradient(listOf(AppColors.WoodMid, AppColors.WoodDark)))
+                                        .border(1.2.dp, AppColors.WoodBorder, RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            dailyChallenge?.let { dc ->
+                                                dailyState = ChessEngine.fromFen(dc.fen)
+                                                dailySelected = null
+                                                dailyFeedback = null
+                                                dailyShowHint = false
+                                                showDailyDialog = true
+                                            } ?: toast("Daily challenge loading...")
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Extension, contentDescription = "Daily Puzzle", tint = GoldBright, modifier = Modifier.size(18.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Brush.verticalGradient(listOf(AppColors.WoodMid, AppColors.WoodDark)))
+                                        .border(1.2.dp, AppColors.WoodBorder, RoundedCornerShape(10.dp))
+                                        .clickable { overlay = OverlayMode.TOURNAMENTS },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.EmojiEvents, contentDescription = "Tournaments", tint = GoldBright, modifier = Modifier.size(18.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Brush.verticalGradient(listOf(AppColors.WoodMid, AppColors.WoodDark)))
+                                        .border(1.2.dp, AppColors.WoodBorder, RoundedCornerShape(10.dp))
+                                        .clickable { showAppSettingsDialog = true },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        // 2. Carved Wooden Chess / Shashka Selector Tabs
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(AppColors.WoodDark)
+                                .border(1.2.dp, AppColors.WoodBorder.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("chess" to "♛  ${Strings.get(locale, "filterChess").uppercase()}", "shashka" to "◎  SHASHKA 8×8").forEach { (id, title) ->
+                                val selected = setupGame == id
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            when {
+                                                selected && id == "chess" -> AppColors.GoldGradient
+                                                selected && id == "shashka" -> AppColors.EmeraldGradient
+                                                else -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                                            }
+                                        )
+                                        .clickable {
+                                            setupGame = id
+                                            homeSelectedSq = null
+                                            homeLastMove = null
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = title,
+                                        color = if (selected) AppColors.WoodDark else TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        // 3. Instant Playable 8x8 Board Centerpiece (Fits cleanly with ZERO scrolling!)
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val frameWidth = minOf(maxWidth, (maxHeight - 28.dp).coerceAtLeast(180.dp))
+                            Column(
+                                modifier = Modifier.width(frameWidth),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = if (dailyChallenge?.completed == true) "Solved" else "Play ›",
-                                    color = BgDeep,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 12.sp
+                                val homeStatus = if (isChessHome) homeChess.status else homeShashka.status
+                                val homeTurn = if (isChessHome) homeChess.turn else homeShashka.turn
+                                val statusText = when {
+                                    homeStatus == "white_wins" -> "Victory! You Won"
+                                    homeStatus == "black_wins" -> "Bot Wins • Reset"
+                                    homeStatus == "draw" -> "Draw • Reset"
+                                    homeTurn == PlayerColor.W -> "Instant Play • Your Move"
+                                    else -> "Bot Thinking..."
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = statusText,
+                                        color = if (homeStatus == "white_wins") EmeraldBright else GoldBright,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "↺ Reset",
+                                            color = TextSecondary,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.clickable {
+                                                if (isChessHome) homeChess = ChessEngine.initialState()
+                                                else homeShashka = ShashkaEngine.initialState()
+                                                homeSelectedSq = null
+                                                homeLastMove = null
+                                            }
+                                        )
+                                        Text(
+                                            text = "⤢ Fullscreen",
+                                            color = EmeraldBright,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.clickable { expandHomeBoardToArena() }
+                                        )
+                                    }
+                                }
+
+                                MarbleBoard(
+                                    gameType = setupGame,
+                                    orientation = PlayerColor.W,
+                                    turn = homeTurn,
+                                    canInteract = homeStatus == "active" && homeTurn == PlayerColor.W,
+                                    shashkaBoard = homeShashka.board,
+                                    chessBoard = homeChess.board,
+                                    chessInCheck = isChessHome && homeChess.inCheck,
+                                    selectedSquare = homeSelectedSq,
+                                    legalTargets = homeLegalTargets,
+                                    mandatorySources = homeMandatory,
+                                    lastMove = homeLastMove,
+                                    isNight = true,
+                                    onSquareTap = { sq ->
+                                        if (isChessHome) {
+                                            if (homeSelectedSq != null && homeLegalTargets.containsKey(sq)) {
+                                                val from = homeSelectedSq!!
+                                                val legals = ChessEngine.getLegalMoves(homeChess).filter { it.from == from && it.to == sq }
+                                                if (legals.any { it.promotion != null }) {
+                                                    homePendingPromo = from to sq
+                                                } else {
+                                                    val mv = legals.firstOrNull()
+                                                    ChessEngine.applyMove(homeChess, from, sq, mv?.promotion)?.let { next ->
+                                                        if (mv?.isCapture == true) SoundPlayer.playCapture(soundEnabled) else SoundPlayer.playMove(soundEnabled)
+                                                        homeChess = next
+                                                        homeLastMove = from to sq
+                                                    }
+                                                }
+                                                homeSelectedSq = null
+                                            } else {
+                                                val hasMoves = ChessEngine.getLegalMoves(homeChess).any { it.from == sq }
+                                                homeSelectedSq = if (hasMoves && homeSelectedSq != sq) sq else null
+                                            }
+                                        } else {
+                                            if (homeSelectedSq != null && homeLegalTargets.containsKey(sq)) {
+                                                val from = homeSelectedSq!!
+                                                val wasCapture = homeLegalTargets[sq] == true
+                                                val res = ShashkaEngine.applyStep(homeShashka, from, sq)
+                                                if (res != null) {
+                                                    if (wasCapture) SoundPlayer.playCapture(soundEnabled) else SoundPlayer.playMove(soundEnabled)
+                                                    homeShashka = res.first
+                                                    homeLastMove = from to sq
+                                                    homeSelectedSq = if (res.second) sq else null
+                                                }
+                                            } else if (homeShashka.chainSquare == null) {
+                                                val hasSteps = ShashkaEngine.getLegalSteps(homeShashka).any { it.from == sq }
+                                                homeSelectedSq = if (hasSteps && homeSelectedSq != sq) sq else null
+                                            }
+                                        }
+                                    }
                                 )
                             }
                         }
 
-                        // Live Online Players Strip
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(BgCard)
-                                .border(1.dp, BorderMain, RoundedCornerShape(18.dp))
-                                .clickable { showOnlineSheet = true }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // 4. Quick Carved Time-Control & Bot Difficulty Pills
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("3+2", "5+0", "10+0").forEach { tc ->
+                                val active = setupTimeControl == tc
                                 Box(
                                     modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(EmeraldPrimary.copy(alpha = 0.15f)),
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) GoldPrimary.copy(alpha = 0.22f) else AppColors.WoodDark.copy(alpha = 0.85f))
+                                        .border(1.2.dp, if (active) GoldPrimary else AppColors.WoodBorder.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                        .clickable { setupTimeControl = tc }
+                                        .padding(vertical = 7.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.Groups, contentDescription = null, tint = EmeraldBright)
-                                }
-                                Column {
-                                    Text(Strings.get(locale, "onlinePlayers"), color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                                    Text("● $onlineCount ${Strings.get(locale, "onlineNowCount")}", color = SuccessGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(tc, color = if (active) GoldBright else TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                                 }
                             }
-                            Text(
-                                text = "${onlinePlayers.size} active ›",
-                                color = TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(AppColors.BgElevated)
+                                    .border(1.2.dp, EmeraldPrimary.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                    .clickable { overlay = OverlayMode.BOT_SETUP }
+                                    .padding(vertical = 7.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "AI: ${setupBotDifficulty.label}",
+                                    color = EmeraldBright,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
-                        // Recent Games Section
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(Strings.get(locale, "recentGames"), color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                            Text(
-                                text = Strings.get(locale, "viewAll"),
-                                color = GoldBright,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
-                                    activeTab = BottomTab.PROFILE
-                                    profileSubTab = 2
+                        // 5. Tactile 3D Beveled Game Action Buttons (Always visible at bottom!)
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            TactileGameButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                style = if (isChessHome) TactileStyle.GOLD else TactileStyle.EMERALD,
+                                lipDepth = 4.dp,
+                                onClick = {
+                                    if (client.joinQueue(setupGame, setupTimeControl, profile?.isGuest == false)) {
+                                        searchElapsed = 0
+                                        overlay = OverlayMode.MATCHMAKING
+                                    } else {
+                                        toast("Connecting to server... please try again")
+                                    }
                                 }
-                            )
-                        }
-                        if (recentMatches.isEmpty()) {
-                            Text(Strings.get(locale, "emptyHistory"), color = TextMuted, fontSize = 12.sp)
-                        } else {
-                            recentMatches.take(3).forEach { m ->
-                                val isW = m.whiteId == profile?.id
-                                val opp = if (isW) m.blackName else m.whiteName
-                                val won = (m.status == "white_wins" && isW) || (m.status == "black_wins" && !isW)
+                            ) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(BgCard)
-                                        .border(1.dp, BorderMuted, RoundedCornerShape(14.dp))
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
-                                        Text("vs $opp", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                        Text("${if (m.gameType == "chess") "Chess" else "Checkers"} • ${if (m.status == "draw") "Draw" else if (won) "Win" else "Loss"}", color = TextSecondary, fontSize = 11.sp)
-                                    }
-                                    val delta = if (isW) m.eloDeltaWhite else m.eloDeltaBlack
-                                    if (delta != null) {
+                                    Text(
+                                        text = "⚔  PLAY ONLINE (${setupTimeControl})",
+                                        color = AppColors.WoodDark,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0x28000000))
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                    ) {
                                         Text(
-                                            text = if (delta >= 0) "+$delta" else "$delta",
-                                            color = if (delta >= 0) SuccessGreen else DangerRed,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 12.sp
+                                            text = "$onlineCount online ›",
+                                            color = AppColors.WoodDark,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold
                                         )
                                     }
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                TactileGameButton(
+                                    modifier = Modifier.weight(1f),
+                                    style = if (isChessHome) TactileStyle.EMERALD else TactileStyle.GOLD,
+                                    lipDepth = 4.dp,
+                                    onClick = { startLocalBotMatch() }
+                                ) {
+                                    Text(
+                                        text = "🤖  VS BOT",
+                                        color = AppColors.WoodDark,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                                TactileGameButton(
+                                    modifier = Modifier.weight(1f),
+                                    style = TactileStyle.WOOD,
+                                    lipDepth = 4.dp,
+                                    onClick = { showHomeFriendDialog = true }
+                                ) {
+                                    Text(
+                                        text = "🤝  FRIEND",
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
                                 }
                             }
                         }
@@ -2447,6 +2568,122 @@ fun MainScreen(initialJoinCode: String? = null) {
         }
     }
 
+    // Home Board Pawn Promotion Picker Dialog
+    homePendingPromo?.let { (pFrom, pTo) ->
+        AlertDialog(
+            onDismissRequest = { homePendingPromo = null },
+            containerColor = BgCard,
+            title = { Text("Promote Pawn", color = GoldBright, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf('q' to "♕", 'r' to "♖", 'b' to "♗", 'n' to "♘").forEach { (code, glyph) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(BgElevated)
+                                .border(1.2.dp, GoldPrimary, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    ChessEngine.applyMove(homeChess, pFrom, pTo, code)?.let { next ->
+                                        SoundPlayer.playCapture(soundEnabled)
+                                        homeChess = next
+                                        homeLastMove = pFrom to pTo
+                                    }
+                                    homeSelectedSq = null
+                                    homePendingPromo = null
+                                }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(glyph, color = TextPrimary, fontSize = 26.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { homePendingPromo = null }) { Text("Cancel", color = TextSecondary) }
+            }
+        )
+    }
+
+    // Quick Friend Room Modal from Home
+    if (showHomeFriendDialog) {
+        AlertDialog(
+            onDismissRequest = { showHomeFriendDialog = false },
+            containerColor = BgCard,
+            title = {
+                Text(
+                    text = "Play With a Friend (${if (setupGame == "chess") "Chess" else "Shashka"})",
+                    color = GoldBright,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TactileGameButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        style = if (setupGame == "chess") TactileStyle.GOLD else TactileStyle.EMERALD,
+                        lipDepth = 3.dp,
+                        onClick = {
+                            if (client.createFriendRoom(setupGame, setupTimeControl)) {
+                                showHomeFriendDialog = false
+                            } else {
+                                toast("Connecting to server... please try again")
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = "Create Private Room ($setupTimeControl)",
+                            color = AppColors.WoodDark,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 13.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = joinCodeInput,
+                            onValueChange = { joinCodeInput = it.uppercase() },
+                            placeholder = { Text("Code: A7K9P2", color = TextMuted) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = GoldPrimary,
+                                unfocusedBorderColor = BorderMain
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        TactileGameButton(
+                            modifier = Modifier.width(80.dp),
+                            style = TactileStyle.WOOD,
+                            lipDepth = 3.dp,
+                            onClick = {
+                                if (joinCodeInput.isBlank()) toast("Enter a room code")
+                                else if (client.joinRoom(joinCodeInput)) showHomeFriendDialog = false
+                                else toast("Connecting to server... please try again")
+                            }
+                        ) {
+                            Text("Join", color = GoldBright, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            showHomeFriendDialog = false
+                            activeTab = BottomTab.FRIENDS
+                        },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("Open Friends List ›", color = EmeraldBright, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHomeFriendDialog = false }) { Text("Close", color = TextSecondary) }
+            }
+        )
+    }
+
     // Online / Checkers Quick Play Dialog
     if (overlay == OverlayMode.ONLINE_SETUP) {
         AlertDialog(
@@ -2937,51 +3174,30 @@ fun MainScreen(initialJoinCode: String? = null) {
 }
 
 @Composable
-private fun HomeModeCard(
-    modifier: Modifier,
-    title: String,
-    subtitle: String,
-    accent: Color,
-    topGradient: Color,
-    onClick: () -> Unit,
-    iconContent: @Composable () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .heightIn(min = 166.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Brush.verticalGradient(listOf(topGradient, BgCard)))
-            .border(1.2.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .padding(12.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Box(modifier = Modifier.height(62.dp), contentAlignment = Alignment.Center) {
-                iconContent()
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, color = TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center)
-                Text(subtitle, color = TextSecondary, fontSize = 11.sp, textAlign = TextAlign.Center, lineHeight = 14.sp, maxLines = 2)
-            }
-        }
-    }
-}
-
-@Composable
 private fun BottomNavItem(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = if (active) GoldBright else TextMuted, modifier = Modifier.size(22.dp))
-        Text(label, color = if (active) GoldBright else TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (active) GoldPrimary.copy(alpha = 0.22f) else Color.Transparent)
+                .border(
+                    1.dp,
+                    if (active) GoldPrimary.copy(alpha = 0.65f) else Color.Transparent,
+                    RoundedCornerShape(999.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = label, tint = if (active) GoldBright else TextMuted, modifier = Modifier.size(20.dp))
+        }
+        Text(label, color = if (active) GoldBright else TextMuted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 

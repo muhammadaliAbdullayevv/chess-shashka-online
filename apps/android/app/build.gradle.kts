@@ -12,8 +12,8 @@ android {
         applicationId = "com.cso.chessshashka"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://shashkachess.mabdullayev.dev\"")
     }
 

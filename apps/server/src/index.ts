@@ -135,11 +135,11 @@ async function main() {
 
   const getReleaseInfo = () => {
     let meta = {
-      versionCode: 2,
-      versionName: '1.1.0',
+      versionCode: 3,
+      versionName: '1.2.0',
       apkUrl: 'https://shashkachess.mabdullayev.dev/download/chess-shashka.apk',
       releaseNotes:
-        'In-app self-updater, Chess pawn promotion picker, Draw offer dialog, Sound effects, 30-min break reminders, and live Friend challenges.',
+        'Royal Emerald Tabletop Home redesign: instant playable 8x8 board on Home with zero scrolling, tactile 3D game push-buttons, carved walnut dock, and zero unnecessary animations.',
       forceUpdate: false
     };
     if (fs.existsSync(releaseMetaPath)) {
