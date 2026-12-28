@@ -1,4 +1,7 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
@@ -123,6 +126,67 @@ async function main() {
   app.get('/health', (_req, res) => {
     res.json({ ok: true, service: 'chess-shashka-server', timeControls: TIME_CONTROLS });
   });
+
+  const dataDir = path.resolve(process.cwd(), 'data');
+  const apkFilePath = path.join(dataDir, 'chess-shashka.apk');
+  const releaseMetaPath = path.join(dataDir, 'app-release.json');
+
+  let cachedApkDigest: { mtimeMs: number; size: number; sha256: string } | null = null;
+
+  const getReleaseInfo = () => {
+    let meta = {
+      versionCode: 2,
+      versionName: '1.1.0',
+      apkUrl: 'https://shashkachess.mabdullayev.dev/download/chess-shashka.apk',
+      releaseNotes:
+        'In-app self-updater, Chess pawn promotion picker, Draw offer dialog, Sound effects, 30-min break reminders, and live Friend challenges.',
+      forceUpdate: false
+    };
+    if (fs.existsSync(releaseMetaPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(releaseMetaPath, 'utf8')) as Partial<typeof meta>;
+        meta = { ...meta, ...parsed };
+      } catch {
+        // fallback to default
+      }
+    }
+    let sizeBytes = 0;
+    let sha256: string | null = null;
+    if (fs.existsSync(apkFilePath)) {
+      const stat = fs.statSync(apkFilePath);
+      sizeBytes = stat.size;
+      if (cachedApkDigest && cachedApkDigest.mtimeMs === stat.mtimeMs && cachedApkDigest.size === stat.size) {
+        sha256 = cachedApkDigest.sha256;
+      } else {
+        const hash = crypto.createHash('sha256');
+        hash.update(fs.readFileSync(apkFilePath));
+        sha256 = hash.digest('hex');
+        cachedApkDigest = { mtimeMs: stat.mtimeMs, size: stat.size, sha256 };
+      }
+    }
+    return { ...meta, sizeBytes, sha256, available: fs.existsSync(apkFilePath) };
+  };
+
+  app.get('/api/app/version', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getReleaseInfo());
+  });
+
+  const sendApkHandler = (_req: Request, res: Response) => {
+    if (!fs.existsSync(apkFilePath)) {
+      res.status(404).json({ error: 'APK_NOT_AVAILABLE' });
+      return;
+    }
+    const stat = fs.statSync(apkFilePath);
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="chess-shashka-v1.1.0.apk"');
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Cache-Control', 'no-store');
+    fs.createReadStream(apkFilePath).pipe(res);
+  };
+
+  app.get('/download/chess-shashka.apk', sendApkHandler);
+  app.get('/api/app/download', sendApkHandler);
 
   app.use('/api/auth', authRateLimit, createAuthRouter(store));
 

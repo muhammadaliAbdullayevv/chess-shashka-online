@@ -177,6 +177,11 @@ fun MainScreen(initialJoinCode: String? = null) {
     var pendingPromotion by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showBreakDialog by remember { mutableStateOf(false) }
     var showOnlineSheet by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(0f) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var needsInstallPermission by remember { mutableStateOf(false) }
 
     fun toast(msg: String) {
         statusBanner = msg
@@ -282,6 +287,7 @@ fun MainScreen(initialJoinCode: String? = null) {
         onlinePlayers = list
         dailyChallenge = client.fetchDailyChallenge(serverUrl, token)
         tournaments = client.fetchTournaments(serverUrl, token)
+        availableUpdate = AppUpdater.checkForUpdate(serverUrl)
     }
 
     // Clear emote banner after 2.5s
@@ -2818,9 +2824,114 @@ fun MainScreen(initialJoinCode: String? = null) {
                             }
                         }
                     }
+                    HorizontalDivider(color = BorderMuted)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Version v${BuildConfig.VERSION_NAME}", color = TextSecondary, fontSize = 12.sp)
+                        TextButton(onClick = {
+                            scope.launch {
+                                val rel = AppUpdater.checkForUpdate(serverUrl)
+                                if (rel != null) {
+                                    showAppSettingsDialog = false
+                                    availableUpdate = rel
+                                } else {
+                                    toast("App is up to date (v${BuildConfig.VERSION_NAME})")
+                                }
+                            }
+                        }) {
+                            Text("Check for Updates", color = GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { showAppSettingsDialog = false }) { Text("Done", color = GoldBright) } }
+        )
+    }
+
+    // In-App Self-Update Dialog
+    availableUpdate?.let { rel ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!rel.forceUpdate && !isDownloadingUpdate) availableUpdate = null
+            },
+            containerColor = BgCard,
+            title = {
+                Text(
+                    text = "Update Available • v${rel.versionName}",
+                    color = GoldBright,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (rel.releaseNotes.isNotBlank()) {
+                        Text(rel.releaseNotes, color = TextSecondary, fontSize = 12.sp)
+                    }
+                    if (rel.sizeBytes > 0L) {
+                        val mb = "%.1f MB".format(rel.sizeBytes / (1024f * 1024f))
+                        Text("Download size: $mb", color = TextMuted, fontSize = 11.sp)
+                    }
+                    if (needsInstallPermission) {
+                        Text(
+                            "Allow \"Install unknown apps\" in Android Settings, then tap Update Now again.",
+                            color = GoldBright,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (isDownloadingUpdate) {
+                        LinearProgressIndicator(
+                            progress = { updateProgress },
+                            color = EmeraldBright,
+                            trackColor = BorderMuted,
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                        )
+                        Text("${(updateProgress * 100).toInt()}%", color = EmeraldBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (updateError != null) {
+                        Text(updateError!!, color = DangerRed, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isDownloadingUpdate,
+                    onClick = {
+                        if (!AppUpdater.canInstallPackages(context)) {
+                            needsInstallPermission = true
+                            AppUpdater.openInstallPermissionSettings(context)
+                            return@Button
+                        }
+                        needsInstallPermission = false
+                        updateError = null
+                        updateProgress = 0f
+                        isDownloadingUpdate = true
+                        scope.launch {
+                            val res = AppUpdater.downloadAndVerifyApk(context, rel) { p ->
+                                updateProgress = p
+                            }
+                            isDownloadingUpdate = false
+                            res.onSuccess { file ->
+                                AppUpdater.launchInstaller(context, file)
+                            }.onFailure { err ->
+                                updateError = err.message ?: "Update failed"
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                ) {
+                    Text(
+                        text = if (isDownloadingUpdate) "Downloading..." else "Update Now",
+                        color = BgDeep,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            },
+            dismissButton = {
+                if (!rel.forceUpdate && !isDownloadingUpdate) {
+                    TextButton(onClick = { availableUpdate = null }) {
+                        Text("Later", color = TextSecondary)
+                    }
+                }
+            }
         )
     }
 }

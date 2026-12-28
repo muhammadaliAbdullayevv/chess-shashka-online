@@ -6,7 +6,14 @@ const WEB_PORT = Number(process.env.WEB_PORT ?? 3095);
 const SERVER_PORT = Number(process.env.SERVER_PORT ?? 4095);
 
 function isBackendPath(url = '') {
-  return url.startsWith('/api/') || url === '/api' || url.startsWith('/socket.io/') || url.startsWith('/socket.io?') || url === '/health';
+  return (
+    url.startsWith('/api/') ||
+    url === '/api' ||
+    url.startsWith('/download/') ||
+    url.startsWith('/socket.io/') ||
+    url.startsWith('/socket.io?') ||
+    url === '/health'
+  );
 }
 
 const proxy = http.createServer((req, res) => {
